@@ -2420,8 +2420,15 @@ class MovieTracker {
 
 
     async loadMoviesData() {
-        // Odśwież listę top filmów równolegle z ładowaniem danych użytkownika
-        this.loadTopMovies('popularity', 0, false);
+        // Załaduj Top filmy przy pierwszym uruchomieniu; nie resetuj listy podczas kolejnych odświeżeń po dodaniu/edycji filmu
+        const topList = document.getElementById('top-movies-list');
+        if (!this._topLoaded || !topList || topList.children.length === 0) {
+            this.loadTopMovies(this._topSort || 'popularity', 0, false);
+        } else {
+            try {
+                localStorage.removeItem('_top_avg_rating_p0');
+            } catch {}
+        }
 
         try {
             // Załaduj WSZYSTKIE filmy (obejrzane, oglądane, planowane, porzucone)
@@ -2750,6 +2757,8 @@ class MovieTracker {
 
     // ============= TOP MOVIES W DASHBOARDZIE =============
     async loadTopMovies(sort, page, append) {
+        if (append && this._topLoadingMore) return;
+
         const CACHE_TTL = 15 * 60 * 1000; // 15 minut
         const cacheKey = `_top_${sort}_p${page}`;
 
@@ -2770,6 +2779,7 @@ class MovieTracker {
             } catch {}
         }
 
+        if (append) this._topLoadingMore = true;
         try {
             // Bez nagłówka Authorization - top filmy są globalne (nie per-user),
             // dzięki temu Cloudflare CDN może cachować odpowiedź na poziomie edge.
@@ -2789,6 +2799,8 @@ class MovieTracker {
             }
         } catch (e) {
             console.error('loadTopMovies error', e);
+        } finally {
+            if (append) this._topLoadingMore = false;
         }
     }
 
@@ -2798,6 +2810,7 @@ class MovieTracker {
         const moreBtn  = document.getElementById('top-movies-load-more');
         if (!container) return;
 
+        this._topLoaded = true;
         if (!append) container.innerHTML = '';
 
         const offset = page * 40;
