@@ -7,7 +7,7 @@ from surprise import Dataset, Reader
 from sklearn.metrics.pairwise import cosine_similarity
 
 from api.survey import record_latency
-from services.model_manager import RecommendationModelManager, tracker
+from services.model_manager import RecommendationModelManager
 from services.llm_recommender import LLMVectorRecommender
 from database.db_manager import DatabaseManager
 
@@ -39,31 +39,14 @@ def _persist_recommendations(
     user_id: int,
     recs: list,
     rec_type: str,
-    key: str,
     label: str,
-    force: bool,
     result: dict,
-    record_count: bool = True,
 ):
-    """Zapisuje rekomendacje do D1, aktualizuje licznik i loguje wynik lub ostrzeżenie."""
+    """Zapisuje rekomendacje do D1 i ustawia dane wynikowe."""
     saved = db.save_cached_recommendations(user_id, recs, rec_type)
-    if record_count:
-        tracker.record_count(key, len(recs))
     result["data"] = recs
-    if saved:
-        prefix = "Wymuszono przeliczenie." if force else "Wygenerowano"
-        tracker.log(
-            key,
-            label,
-            f"{prefix} {len(recs)} rekomendacji ({label}) dla user_id={user_id}. Top ID: {[r['movie_id'] for r in recs[:3]]}",
-        )
-    else:
-        tracker.log(
-            key,
-            label,
-            f"Wygenerowano {len(recs)} rekomendacji ({label}) dla user_id={user_id}, ale zapis do D1 nie powiódł się.",
-            level="warning",
-        )
+    if not saved:
+        print(f"[recommendations] Ostrzeżenie: nie udało się zapisać rekomendacji ({label}) do D1 dla user_id={user_id}.")
         result["cache_warning"] = "Nie udało się zapisać rekomendacji do bazy D1."
 
 
@@ -74,7 +57,6 @@ def _compute_cf_recommendations(
     if not force:
         cf_cached = db.get_cached_recommendations(user_id, REC_TYPE_CF)
         if cf_cached:
-            tracker.log("cf", "CF", f"Pobrano {len(cf_cached)} rekomendacji z pamięci podręcznej D1 dla user_id={user_id}.")
             cached_scores = {int(r["movie_id"]): float(r["rating"]) for r in cf_cached}
             return {"source": "database_cache", "data": cf_cached}, cached_scores
 
@@ -92,28 +74,17 @@ def _compute_cf_recommendations(
 
     all_ratings = db.fetch_all_ratings()
     if all_ratings is None or all_ratings.empty:
-        tracker.log("cf", "CF", f"Nie udało się pobrać globalnych ocen z bazy D1 dla user_id={user_id}.", level="error")
+        print(f"[cf] Nie udało się pobrać globalnych ocen z bazy D1 dla user_id={user_id}.")
         result["message"] = "Nie udało się pobrać globalnych ocen z bazy D1 (CF)."
         return result, {}
 
     unique_users = all_ratings["user_id"].nunique()
     if unique_users < 2:
-        tracker.log(
-            "cf",
-            "CF",
-            f"Za mało użytkowników z ocenami w bazie ({unique_users}) do wyliczenia globalnego modelu CF (wymaganych min. 2).",
-        )
         result["message"] = "Za mało użytkowników z ocenami w bazie do wyliczenia modelu CF (wymaganych min. 2)."
         return result, {}
 
     target_user_id = int(user_id)
     if target_user_id not in set(int(u) for u in all_ratings["user_id"].unique()):
-        tracker.log(
-            "cf",
-            "CF",
-            f"Użytkownik user_id={user_id} nie jest obecny w globalnym zbiorze ocen D1.",
-            level="warning",
-        )
         result["message"] = "Brak ocen użytkownika w globalnym zbiorze ocen (CF)."
         return result, {}
 
@@ -122,7 +93,6 @@ def _compute_cf_recommendations(
         int(m_id) for m_id in all_ratings["movie_id"].unique() if int(m_id) not in known_movie_ids
     ]
     if not candidate_movie_ids:
-        tracker.log("cf", "CF", f"Brak nowych filmów ocenionych przez innych użytkowników dla user_id={user_id}.")
         result["message"] = "Brak nowych filmów ocenionych przez innych użytkowników do polecenia (CF)."
         return result, {}
 
@@ -135,8 +105,6 @@ def _compute_cf_recommendations(
             model_manager.build_collaborative_filtering_model(
                 trainset, user_id=target_user_id, data_signature=data_signature
             )
-        else:
-            tracker.log("cf", "CF", f"Użyto aktualnego globalnego modelu CF z pamięci dla user_id={user_id}.")
         cf_model = model_manager.cf_model
 
     if cf_model is None:
@@ -163,11 +131,10 @@ def _compute_cf_recommendations(
     ]
 
     if top_cf:
-        _persist_recommendations(user_id, top_cf, REC_TYPE_CF, "cf", "CF", force, result)
+        _persist_recommendations(user_id, top_cf, REC_TYPE_CF, "CF", result)
         duration_ms = round((time.perf_counter() - t0) * 1000, 2)
         result["latency_ms"] = duration_ms
         record_latency(user_id, REC_TYPE_CF, source, duration_ms, len(top_cf))
-        tracker.log("cf", "CF", f"Czas CF: {duration_ms:.1f} ms (user_id={user_id})")
 
     return result, cf_all_scores
 
@@ -184,7 +151,6 @@ def _compute_cb_recommendations(
     if not force:
         cb_cached = db.get_cached_recommendations(user_id, REC_TYPE_CB)
         if cb_cached:
-            tracker.log("cb", "CB", f"Pobrano {len(cb_cached)} rekomendacji z pamięci podręcznej D1 dla user_id={user_id}.")
             return {"source": "database_cache", "data": cb_cached}
 
     source = "forced-recalculation" if force else "computed"
@@ -198,10 +164,8 @@ def _compute_cb_recommendations(
     # FALLBACK ONBOARDINGU I OBEJRZANYCH FILMOW (COLD START)
     if not good_movies and onboarding_movie_ids:
         good_movies = list(onboarding_movie_ids)
-        tracker.log("cb", "CB", f"Cold start: Użyto {len(good_movies)} filmów z onboardingu dla user_id={user_id}.")
     elif not good_movies and watched_fallback_ids:
         good_movies = list(dict.fromkeys(int(m) for m in watched_fallback_ids))
-        tracker.log("cb", "CB", f"Cold start: Użyto {len(good_movies)} obejrzanych filmów dla user_id={user_id}.")
 
     if not good_movies:
         result["message"] = "Brak pozytywnych ocen, filmów startowych ani obejrzanych do profilowania CB"
@@ -221,8 +185,6 @@ def _compute_cb_recommendations(
                 model_manager.build_content_based_model(
                     movies_features_df, user_id=user_id, data_signature=cb_signature
                 )
-        else:
-            tracker.log("cb", "CB", f"Użyto aktualnej macierzy TF-IDF z pamięci dla user_id={user_id}.")
 
         tfidf_matrix = model_manager.tfidf_matrix
         movie_indices = model_manager.movie_indices
@@ -256,11 +218,10 @@ def _compute_cb_recommendations(
                     }
                 )
 
-            _persist_recommendations(user_id, cb_recs, REC_TYPE_CB, "cb", "CB", force, result)
+            _persist_recommendations(user_id, cb_recs, REC_TYPE_CB, "CB", result)
             duration_ms = round((time.perf_counter() - t0) * 1000, 2)
             result["latency_ms"] = duration_ms
             record_latency(user_id, REC_TYPE_CB, source, duration_ms, len(cb_recs))
-            tracker.log("cb", "CB", f"Czas CB: {duration_ms:.1f} ms (user_id={user_id})")
 
     return result
 
@@ -279,7 +240,6 @@ def _compute_llm_and_hybrid_recommendations(
     hybrid_cached = None if force else db.get_cached_recommendations(user_id, REC_TYPE_HYBRID)
 
     if llm_cached and hybrid_cached:
-        tracker.log("llm", "LLM", f"Pobrano {len(llm_cached)} rekomendacji LLM i {len(hybrid_cached)} Hybrid z D1 dla user_id={user_id}.")
         return (
             {"source": "database_cache", "data": llm_cached},
             {"source": "database_cache", "data": hybrid_cached},
@@ -293,7 +253,6 @@ def _compute_llm_and_hybrid_recommendations(
         llm_recommender.load_index()
     if llm_recommender.embeddings is None:
         msg = "Brak lokalnego indeksu wektorowego filmów."
-        tracker.log("llm", "LLM", f"{msg} (user_id={user_id})", level="warning")
         if not llm_cached:
             llm_result["message"] = msg
         if not hybrid_cached:
@@ -307,13 +266,11 @@ def _compute_llm_and_hybrid_recommendations(
     profile_movie_ids.extend(int(m) for m in onboarding_movie_ids)
     movies_by_id = db.fetch_movies_by_ids(profile_movie_ids)
 
-    tracker.start("llm", "LLM", f"Generowanie rekomendacji LLM i Hybrid (user_id={user_id})")
     try:
         t_llm_start = time.perf_counter()
         queries, query_source = llm_recommender.generate_user_queries(
             user_ratings, watched_details, onboarding_movie_ids, movies_by_id, user_id=user_id
         )
-        tracker.log("llm", "LLM", f"Zapytania ({query_source}): {queries} | user_id={user_id}")
 
         query_vecs = llm_recommender.embed_queries(queries)
         llm_candidates = llm_recommender.search_by_query_vectors(
@@ -333,15 +290,12 @@ def _compute_llm_and_hybrid_recommendations(
                     }
                     for score, m_id in top_llm_raw
                 ]
-                _persist_recommendations(user_id, llm_recs, REC_TYPE_LLM, "llm", "LLM", force, llm_result)
+                _persist_recommendations(user_id, llm_recs, REC_TYPE_LLM, "LLM", llm_result)
                 llm_ms = round((time.perf_counter() - t_llm_start) * 1000, 2)
                 llm_result["latency_ms"] = llm_ms
                 record_latency(user_id, REC_TYPE_LLM, source, llm_ms, len(llm_recs))
-                tracker.log("llm", "LLM", f"Czas LLM (QueRec + wektory): {llm_ms:.1f} ms (user_id={user_id})")
             else:
                 llm_result["message"] = "Brak pasujących filmów w indeksie wektorowym."
-        else:
-            tracker.record_count("llm", len(llm_cached))
 
         if not hybrid_cached:
             t_hyb_start = time.perf_counter()
@@ -349,27 +303,14 @@ def _compute_llm_and_hybrid_recommendations(
                 cf_scores, llm_scores_map, query_vecs, top_k=10
             )
             if hybrid_recs:
-                _persist_recommendations(
-                    user_id,
-                    hybrid_recs,
-                    REC_TYPE_HYBRID,
-                    "llm",
-                    "HYBRID",
-                    force,
-                    hybrid_result,
-                    record_count=False,
-                )
+                _persist_recommendations(user_id, hybrid_recs, REC_TYPE_HYBRID, "HYBRID", hybrid_result)
                 hyb_ms = round((time.perf_counter() - t_hyb_start) * 1000, 2)
                 hybrid_result["latency_ms"] = hyb_ms
                 record_latency(user_id, REC_TYPE_HYBRID, source, hyb_ms, len(hybrid_recs))
-                tracker.log("llm", "HYBRID", f"Czas fuzji HYBRID (CF + LLM): {hyb_ms:.1f} ms (user_id={user_id})")
             else:
                 hybrid_result["message"] = "Brak kandydatów do fuzji CF + LLM."
-
-        tracker.finish("llm", "LLM", ok=True, message=f"LLM + Hybrid gotowe (user_id={user_id})")
     except Exception as e:
-        tracker.log("llm", "LLM", f"Błąd LLM/Hybrid: {e} | user_id={user_id}", level="error")
-        tracker.finish("llm", "LLM", ok=False, message=f"Błąd LLM/Hybrid (user_id={user_id})")
+        print(f"[llm] Błąd LLM/Hybrid dla user_id={user_id}: {e}")
         if not llm_cached:
             llm_result["message"] = f"Błąd silnika LLM: {e}"
         if not hybrid_cached:
@@ -451,8 +392,6 @@ def ask_ai(user_id: int, body: AskAIRequest):
     if llm_recommender.embeddings is None:
         raise HTTPException(status_code=503, detail="Indeks wektorowy filmów jest niedostępny.")
 
-    tracker.log("llm", "ASK-AI", f"Zapytaj AI (user_id={user_id}): {prompt!r}")
-
     parsed = llm_recommender.parse_ask_ai_prompt(prompt)
     filters = parsed.get("filters") or {}
     semantic_query = parsed.get("semantic_query") or prompt
@@ -518,11 +457,6 @@ def ask_ai(user_id: int, body: AskAIRequest):
 
     duration_ms = round((time.perf_counter() - t0) * 1000, 2)
     record_latency(user_id, "ask_ai", "interactive", duration_ms, len(results))
-    tracker.log(
-        "llm",
-        "ASK-AI",
-        f"Zwrócono {len(results)} wyników dla user_id={user_id} | filtry={filters} | relaxed={relaxed_filters} | czas={duration_ms:.1f}ms",
-    )
 
     return {
         "status": "success",

@@ -9,8 +9,6 @@ from pathlib import Path
 import numpy as np
 import requests
 
-from services.model_manager import tracker
-
 DEFAULT_OLLAMA_URL = os.getenv("OLLAMA_BASE_URL", "http://192.168.0.109:11434/v1")
 DEFAULT_CHAT_MODEL = os.getenv("OLLAMA_CHAT_MODEL", "Qwen-3.5-9B:latest")
 DEFAULT_EMBED_MODEL = os.getenv("OLLAMA_EMBED_MODEL", "embeddinggemma-2:latest")
@@ -97,17 +95,6 @@ class LLMVectorRecommender:
                     int(mid): idx for idx, mid in enumerate(movie_ids[:active_count])
                 }
 
-                tracker.log(
-                    "llm",
-                    "LLM",
-                    f"Wczytano indeks wektorowy ({active_count} filmów x {self.dim}D, embed: {self.embed_model})",
-                )
-                tracker.finish(
-                    "llm",
-                    "LLM",
-                    ok=True,
-                    message=f"Indeks wektorowy gotowy ({active_count} filmów x {self.dim}D)",
-                )
                 print(
                     f"Wczytano indeks wektorowy: {active_count} filmów x {self.dim}D "
                     f"(model: {self.embed_model})."
@@ -119,7 +106,6 @@ class LLMVectorRecommender:
                 self.active_count = 0
                 self.dim = 0
                 self.id_to_row = {}
-                tracker.log("llm", "LLM", f"Błąd wczytywania indeksu wektorowego: {e}", level="warning")
                 print(f"Błąd wczytywania indeksu wektorowego: {e}")
                 return False
 
@@ -302,20 +288,10 @@ class LLMVectorRecommender:
                 raise ValueError("Odpowiedź LLM nie zawierała poprawnego JSON.")
             except Exception as e:
                 if use_json_format and not isinstance(e, ValueError):
-                    tracker.log(
-                        "llm",
-                        "LLM",
-                        f"Błąd połączenia z chatem Ollama ({self.chat_model}): {e}",
-                        level="warning",
-                    )
+                    print(f"[llm] Błąd połączenia z chatem Ollama ({self.chat_model}): {e}")
                     break
                 if not use_json_format:
-                    tracker.log(
-                        "llm",
-                        "LLM",
-                        f"Nie udało się sparsować JSON z {self.chat_model}: {e}",
-                        level="warning",
-                    )
+                    print(f"[llm] Nie udało się sparsować JSON z {self.chat_model}: {e}")
         return None
 
     def _build_fallback_queries(

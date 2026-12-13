@@ -6152,6 +6152,15 @@ class MovieTracker {
                 this.downloadAdminSurveyCsv(dataset);
             });
         });
+
+        const adminEngineRefreshBtn = document.getElementById('admin-engine-refresh-btn');
+        if (adminEngineRefreshBtn) {
+            adminEngineRefreshBtn.addEventListener('click', () => this.loadAdminEngineStatus());
+        }
+        const adminEngineReloadBtn = document.getElementById('admin-engine-reload-btn');
+        if (adminEngineReloadBtn) {
+            adminEngineReloadBtn.addEventListener('click', () => this.reloadAdminEngineModels());
+        }
     }
 
     switchAdminTab(tab) {
@@ -6175,6 +6184,7 @@ class MovieTracker {
         else if (tab === 'badges') this.loadAdminBadges();
         else if (tab === 'reviews') this.loadAdminReviews();
         else if (tab === 'survey') this.loadAdminSurvey();
+        else if (tab === 'engine') this.loadAdminEngineStatus();
     }
 
     async loadAdminData() {
@@ -7371,19 +7381,6 @@ class MovieTracker {
         }
     }
 
-    // ============================= PRZEKIEROWANIE MOTYWU DO MVT GO ADMIN PANEL =============================
-    
-    // Funkcja: Przekazanie theme użytkownika do panelu admina
-    passThemeToAdmin(event) {
-        event.preventDefault();
-        const userTheme = localStorage.getItem('theme') || 'dark';
-        console.log(`Przekazuję theme "${userTheme}" do panelu admina...`);
-        const newUrl = `https://mvt-reco-admin.110187.xyz/login?__user_theme__=${encodeURIComponent(userTheme)}`;
-
-        // Otwiera link w nowej karcie
-        window.open(newUrl, '_blank');
-    }
-
     // ============ USUWANIE HURTOWE =============
     updateBulkDeleteButton(type) {
         const checkboxes = document.querySelectorAll(`.${type.slice(0, -1)}-checkbox:checked`);
@@ -8559,6 +8556,265 @@ class MovieTracker {
             console.error('resetUserSurvey error:', err);
             this.showNotification(err.message || 'Nie udało się zresetować ankiety.', 'error');
         }
+    }
+
+    // ============= DIAGNOSTYKA SILNIKA AI (PANEL ADMINA) =============
+    formatUptime(seconds) {
+        const total = Math.max(0, Math.floor(Number(seconds) || 0));
+        const days = Math.floor(total / 86400);
+        const hours = Math.floor((total % 86400) / 3600);
+        const mins = Math.floor((total % 3600) / 60);
+        const secs = total % 60;
+        const parts = [];
+        if (days > 0) parts.push(`${days}d`);
+        if (hours > 0 || days > 0) parts.push(`${hours}h`);
+        if (mins > 0 || hours > 0 || days > 0) parts.push(`${mins}m`);
+        parts.push(`${secs}s`);
+        return parts.join(' ');
+    }
+
+    async loadAdminEngineStatus() {
+        const container = document.getElementById('admin-engine-content');
+        if (!container) return;
+        container.innerHTML = '<div class="survey-loading"><i class="fas fa-spinner fa-spin"></i> Sprawdzanie stanu serwera domowego i modeli AI...</div>';
+
+        const reloadBtn = document.getElementById('admin-engine-reload-btn');
+        if (reloadBtn) reloadBtn.disabled = true;
+
+        try {
+            const res = await fetch('/api/admin/engine', {
+                headers: this.getAuthHeaders(),
+                cache: 'no-store',
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                throw new Error(data.error || `Błąd pobierania statusu silnika (${res.status}).`);
+            }
+            this.renderAdminEngineStatus(data);
+        } catch (err) {
+            console.error('loadAdminEngineStatus error:', err);
+            container.innerHTML = `
+                <div class="admin-survey-card">
+                    <div class="admin-survey-card-label">Błąd połączenia</div>
+                    <div class="admin-engine-sub">${this.escapeHtml(err.message || 'Nie udało się pobrać statusu silnika AI.')}</div>
+                </div>
+            `;
+        } finally {
+            if (reloadBtn) reloadBtn.disabled = false;
+        }
+    }
+
+    async reloadAdminEngineModels() {
+        const btn = document.getElementById('admin-engine-reload-btn');
+        if (btn) btn.disabled = true;
+
+        try {
+            const res = await fetch('/api/admin/engine', {
+                method: 'POST',
+                headers: this.getAuthHeaders(),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                throw new Error(data.error || 'Nie udało się przeładować modeli z dysku.');
+            }
+            const r = data.reloaded || {};
+            this.showNotification(
+                `Przeładowano z dysku: CF (${r.cf ? 'OK' : 'brak'}), CB (${r.cb ? 'OK' : 'brak'}), Wektory (${r.vector_index ? 'OK' : 'brak'}).`,
+                'success'
+            );
+            if (data.engine) {
+                this.renderAdminEngineStatus({ fastapiOnline: true, ...data.engine, swaggerUrl: 'https://mvt-api.110187.xyz/docs' });
+            } else {
+                await this.loadAdminEngineStatus();
+            }
+        } catch (err) {
+            console.error('reloadAdminEngineModels error:', err);
+            this.showNotification(err.message || 'Błąd przeładowania modeli.', 'error');
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    }
+
+    renderAdminEngineStatus(data) {
+        const container = document.getElementById('admin-engine-content');
+        if (!container) return;
+
+        const fmtDate = (iso) => {
+            if (!iso) return '-';
+            const d = new Date(iso);
+            return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleString('pl-PL');
+        };
+
+        if (!data || !data.fastapiOnline) {
+            container.innerHTML = `
+                <div class="admin-survey-summary-grid">
+                    <div class="admin-survey-card">
+                        <div class="admin-survey-card-label">Serwer FastAPI</div>
+                        <div style="margin-top:0.35rem;">
+                            <span class="admin-engine-badge is-offline"><i class="fas fa-circle"></i> Offline</span>
+                        </div>
+                        <div class="admin-engine-sub">${this.escapeHtml(data?.error || 'Brak odpowiedzi z serwera domowego.')}</div>
+                        <div class="admin-engine-sub">Sprawdzono: ${this.escapeHtml(fmtDate(data?.checkedAt))}</div>
+                    </div>
+                </div>
+            `;
+            return;
+        }
+
+        const server = data.server || {};
+        const ollama = data.ollama || {};
+        const models = data.models || {};
+        const latency = data.latency || {};
+        const backup = data.survey_backup || {};
+
+        const ollamaBadge = ollama.online
+            ? '<span class="admin-engine-badge is-online"><i class="fas fa-circle"></i> Online</span>'
+            : '<span class="admin-engine-badge is-offline"><i class="fas fa-circle"></i> Offline</span>';
+
+        const cf = models.cf || {};
+        const cb = models.cb || {};
+        const vec = models.vector_index || {};
+        const localDb = models.local_db || {};
+
+        const ramBadge = (loaded) => loaded
+            ? '<span class="admin-engine-badge is-online">Załadowany</span>'
+            : '<span class="admin-engine-badge is-warn">Niezaładowany</span>';
+
+        const fileBadge = (file) => file && file.exists
+            ? '<span class="admin-engine-badge is-online">Obecny</span>'
+            : '<span class="admin-engine-badge is-offline">Brak pliku</span>';
+
+        const componentsRows = [
+            {
+                name: 'Collaborative Filtering (SVD)',
+                ramHtml: ramBadge(cf.loaded),
+                file: cf.file,
+                details: cf.data_signature ? `Sygnatura ocen: ${cf.data_signature}` : 'Oczekuje na trening / wczytanie',
+            },
+            {
+                name: 'Content-Based (TF-IDF)',
+                ramHtml: ramBadge(cb.loaded),
+                file: cb.file,
+                details: Array.isArray(cb.shape) && cb.shape.length >= 2
+                    ? `Macierz: ${Number(cb.shape[0]).toLocaleString('pl-PL')} filmów x ${Number(cb.shape[1]).toLocaleString('pl-PL')} cech`
+                    : 'Brak macierzy w pamięci',
+            },
+            {
+                name: 'Indeks wektorowy (LLM / Hybrid / Zapytaj AI)',
+                ramHtml: ramBadge(vec.loaded),
+                file: vec.file,
+                details: vec.movies_count
+                    ? `${Number(vec.movies_count).toLocaleString('pl-PL')} filmów x ${vec.dim}D (embed: ${this.escapeHtml(vec.embed_model || '-')})`
+                    : 'Brak indeksu wektorowego w RAM',
+            },
+            {
+                name: 'Lokalna baza metadanych (movies.db)',
+                ramHtml: '<span class="admin-engine-badge is-online">SQLite lokalne</span>',
+                file: localDb.file,
+                details: 'Źródło metadanych dla CB, LLM, Hybrid i Zapytaj AI',
+            },
+        ];
+
+        const componentsHtml = componentsRows.map((row) => `
+            <tr>
+                <td><strong>${this.escapeHtml(row.name)}</strong></td>
+                <td>${row.ramHtml}</td>
+                <td>${fileBadge(row.file)}</td>
+                <td>${row.file && row.file.exists && row.file.size_mb != null ? `${row.file.size_mb} MB` : '-'}</td>
+                <td>
+                    <div>${this.escapeHtml(row.details)}</div>
+                    <div class="admin-engine-sub">Aktualizacja pliku: ${this.escapeHtml(fmtDate(row.file?.updated_at))}</div>
+                </td>
+            </tr>
+        `).join('');
+
+        const latencyModels = latency.models || {};
+        const latencyKeys = Object.keys(latencyModels);
+        const latencyRowsHtml = latencyKeys.length > 0
+            ? latencyKeys.map((modelKey) => {
+                const s = latencyModels[modelKey];
+                return `
+                    <tr>
+                        <td><strong>${this.escapeHtml(modelKey)}</strong></td>
+                        <td>${s.count ?? 0}</td>
+                        <td>${s.mean_ms != null ? `${s.mean_ms} ms` : '-'}</td>
+                        <td>${s.median_ms != null ? `${s.median_ms} ms` : '-'}</td>
+                        <td>${s.min_ms != null ? `${s.min_ms} ms` : '-'}</td>
+                        <td>${s.max_ms != null ? `${s.max_ms} ms` : '-'}</td>
+                    </tr>
+                `;
+            }).join('')
+            : '<tr><td colspan="6" style="text-align:center; color: var(--text-secondary);">Brak jeszcze pomiarów w pliku latency_log.csv.</td></tr>';
+
+        container.innerHTML = `
+            <div class="admin-survey-summary-grid">
+                <div class="admin-survey-card">
+                    <div class="admin-survey-card-label">Serwer FastAPI</div>
+                    <div style="margin-top:0.35rem;">
+                        <span class="admin-engine-badge is-online"><i class="fas fa-circle"></i> Online</span>
+                    </div>
+                    <div class="admin-engine-sub">
+                        Uptime: ${this.escapeHtml(this.formatUptime(server.uptime_seconds))} | Python ${this.escapeHtml(server.python_version || '-')}
+                    </div>
+                </div>
+                <div class="admin-survey-card">
+                    <div class="admin-survey-card-label">Ollama (LLM / Embeddingi)</div>
+                    <div style="margin-top:0.35rem;">${ollamaBadge}</div>
+                    <div class="admin-engine-sub">
+                        ${ollama.online
+                            ? `Ping: ${ollama.latency_ms ?? '-'} ms | Chat: ${this.escapeHtml(ollama.chat_model || '-')} (${ollama.chat_model_available ? 'OK' : 'brak'}) | Embed: ${this.escapeHtml(ollama.embed_model || '-')} (${ollama.embed_model_available ? 'OK' : 'brak'})`
+                            : `Błąd: ${this.escapeHtml(ollama.error || 'niedostępna')} (${this.escapeHtml(ollama.base_url || '')})`}
+                    </div>
+                </div>
+                <div class="admin-survey-card">
+                    <div class="admin-survey-card-label">Pomiary latencji (CSV)</div>
+                    <div class="admin-survey-card-value">${Number(latency.total_measurements || 0).toLocaleString('pl-PL')}</div>
+                    <div class="admin-engine-sub">
+                        ${latency.file?.exists
+                            ? `latency_log.csv (${latency.file.size_mb ?? 0} MB)`
+                            : 'Plik latency_log.csv jeszcze nie utworzony'}
+                    </div>
+                </div>
+                <div class="admin-survey-card">
+                    <div class="admin-survey-card-label">Kopie ankiet na serwerze</div>
+                    <div class="admin-survey-card-value">${Number(backup.submissions_count || 0).toLocaleString('pl-PL')}</div>
+                    <div class="admin-engine-sub">Sprawdzono: ${this.escapeHtml(fmtDate(server.checked_at))}</div>
+                </div>
+            </div>
+
+            <h3 class="admin-survey-section-title">Modele i zasoby na serwerze domowym</h3>
+            <div class="admin-table-container">
+                <table class="admin-table">
+                    <thead>
+                        <tr>
+                            <th>Komponent</th>
+                            <th>Stan w RAM</th>
+                            <th>Plik na dysku</th>
+                            <th>Rozmiar</th>
+                            <th>Szczegóły i aktualizacja</th>
+                        </tr>
+                    </thead>
+                    <tbody>${componentsHtml}</tbody>
+                </table>
+            </div>
+
+            <h3 class="admin-survey-section-title">Statystyki czasów generowania (latency_log.csv)</h3>
+            <div class="admin-table-container">
+                <table class="admin-table">
+                    <thead>
+                        <tr>
+                            <th>Model / Tryb</th>
+                            <th>Liczba pomiarów</th>
+                            <th>Średnia</th>
+                            <th>Mediana</th>
+                            <th>Minimum</th>
+                            <th>Maksimum</th>
+                        </tr>
+                    </thead>
+                    <tbody>${latencyRowsHtml}</tbody>
+                </table>
+            </div>
+        `;
     }
 
     // ============= ŁADOWANIE RECENZJI W MODALU =============

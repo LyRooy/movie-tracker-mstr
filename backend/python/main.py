@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from api.recommendations import router as recommendations_router
 from api.survey import router as survey_router
-from services.admin import router as admin_router
+from api.engine import router as engine_router
 
 # Pobranie klucza z pamięci RAM kontenera
 MVT_API_KEY = os.getenv("MVT_API_KEY")
@@ -28,8 +28,8 @@ app.include_router(recommendations_router)
 # Endpointy kopii zapasowej ankiet i pomiaru opoznien.
 app.include_router(survey_router)
 
-# Endpointy panelu admina (status/postep modeli).
-app.include_router(admin_router)
+# Endpointy diagnostyki silnika AI na serwerze domowym.
+app.include_router(engine_router)
 
 @app.get("/health")
 async def health_check():
