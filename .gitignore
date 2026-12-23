@@ -29,6 +29,7 @@ __debug_bin
 # Ignoruj pliki IDE i systemowe
 .vscode/
 .idea/
+.wrangler/
 .DS_Store
 Thumbs.db
 
