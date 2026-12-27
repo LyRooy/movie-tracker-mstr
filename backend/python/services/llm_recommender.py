@@ -651,7 +651,6 @@ class LLMVectorRecommender:
             {
                 "movie_id": mid,
                 "rating": round(3.5 + (score / max_fused) * 1.5, 2),
-                "confidence_interval": [0.0, 0.0],
             }
             for score, mid in top_fused
         ]

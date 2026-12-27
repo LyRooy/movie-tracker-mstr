@@ -201,7 +201,7 @@ class DatabaseManager:
 
     def get_cached_recommendations(self, user_id: int, rec_type: str):
         sql_query = (
-            "SELECT movie_id, predicted_rating, confidence_lower, confidence_upper, rank, updated_at "
+            "SELECT movie_id, predicted_rating, rank, updated_at "
             "FROM user_recommendations "
             "WHERE user_id = ? AND recommendation_type = ? "
             "ORDER BY rank ASC, predicted_rating DESC"
@@ -213,7 +213,6 @@ class DatabaseManager:
                 {
                     "movie_id": r["movie_id"],
                     "rating": r["predicted_rating"],
-                    "confidence_interval": [r["confidence_lower"], r["confidence_upper"]],
                     "rank": r.get("rank"),
                     "updated_at": r.get("updated_at"),
                 }
@@ -233,11 +232,10 @@ class DatabaseManager:
         )
         insert_header = (
             "INSERT OR REPLACE INTO user_recommendations "
-            "(user_id, movie_id, rank, predicted_rating, confidence_lower, confidence_upper, recommendation_type, updated_at) VALUES "
+            "(user_id, movie_id, rank, predicted_rating, recommendation_type, updated_at) VALUES "
         )
         values = [
             f"({uid}, {int(r['movie_id'])}, {rank}, {float(r['rating'])}, "
-            f"{float(r['confidence_interval'][0])}, {float(r['confidence_interval'][1])}, "
             f"'{safe_rec_type}', strftime('%Y-%m-%d %H:%M:%f', 'now'))"
             for rank, r in enumerate(recs, start=1)
         ]

@@ -50,8 +50,6 @@ export async function onRequest(context) {
         r.movie_id,
         r.rank,
         r.predicted_rating,
-        r.confidence_lower,
-        r.confidence_upper,
         r.recommendation_type,
         r.updated_at,
         m.id,
@@ -108,8 +106,6 @@ export async function onRequest(context) {
         rank: r.rank,
         updated_at: r.updated_at,
         recommended_rating: r.predicted_rating,
-        confidence_lower: r.confidence_lower,
-        confidence_upper: r.confidence_upper,
       };
       if (isAdmin) {
         // Zwracaj typ modelu tylko administratorowi (przepuszcza też przyszłe typy np. LLM/hybryda)

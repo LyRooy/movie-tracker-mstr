@@ -125,7 +125,6 @@ def _compute_cf_recommendations(
         {
             "movie_id": m_id,
             "rating": round(est, 2),
-            "confidence_interval": [0.0, 0.0],
         }
         for est, m_id in scored[:10]
     ]
@@ -214,7 +213,6 @@ def _compute_cb_recommendations(
                     {
                         "movie_id": m_id,
                         "rating": round(normalized_rating, 2),
-                        "confidence_interval": [0.0, 0.0],
                     }
                 )
 
@@ -286,7 +284,6 @@ def _compute_llm_and_hybrid_recommendations(
                     {
                         "movie_id": m_id,
                         "rating": round(3.5 + (max(0.0, score) / max_score) * 1.5, 2),
-                        "confidence_interval": [0.0, 0.0],
                     }
                     for score, m_id in top_llm_raw
                 ]
