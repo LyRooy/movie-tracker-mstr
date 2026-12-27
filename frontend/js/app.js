@@ -6161,6 +6161,10 @@ class MovieTracker {
         if (adminEngineReloadBtn) {
             adminEngineReloadBtn.addEventListener('click', () => this.reloadAdminEngineModels());
         }
+        const adminEngineRecalcAllBtn = document.getElementById('admin-engine-recalc-all-btn');
+        if (adminEngineRecalcAllBtn) {
+            adminEngineRecalcAllBtn.addEventListener('click', () => this.recalculateAllUsersFromAdmin());
+        }
     }
 
     switchAdminTab(tab) {
@@ -8632,6 +8636,123 @@ class MovieTracker {
             this.showNotification(err.message || 'Błąd przeładowania modeli.', 'error');
         } finally {
             if (btn) btn.disabled = false;
+        }
+    }
+
+    async recalculateAllUsersFromAdmin() {
+        if (this._adminRecalcAllRunning) return;
+
+        const confirmed = await this.showConfirm(
+            'Przeliczyć rekomendacje (CF, CB, LLM, HYBRID) dla wszystkich aktywnych użytkowników po kolei? Proces może potrwać kilka minut (w zależności od liczby kont).',
+            'Przelicz wszystkich użytkowników'
+        );
+        if (!confirmed) return;
+
+        this._adminRecalcAllRunning = true;
+        const recalcBtn = document.getElementById('admin-engine-recalc-all-btn');
+        const reloadBtn = document.getElementById('admin-engine-reload-btn');
+        const refreshBtn = document.getElementById('admin-engine-refresh-btn');
+        const progressBox = document.getElementById('admin-engine-recalc-progress');
+
+        if (recalcBtn) recalcBtn.disabled = true;
+        if (reloadBtn) reloadBtn.disabled = true;
+        if (refreshBtn) refreshBtn.disabled = true;
+
+        try {
+            const listRes = await fetch('/api/admin/engine', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', ...this.getAuthHeaders() },
+                body: JSON.stringify({ action: 'list_active_users' }),
+            });
+            const listData = await listRes.json().catch(() => ({}));
+            if (!listRes.ok) {
+                throw new Error(listData.error || 'Nie udało się pobrać listy aktywnych użytkowników.');
+            }
+
+            const users = Array.isArray(listData.users) ? listData.users : [];
+            if (users.length === 0) {
+                this.showNotification('Brak aktywnych użytkowników do przeliczenia.', 'info');
+                return;
+            }
+
+            if (progressBox) {
+                progressBox.style.display = 'block';
+                progressBox.innerHTML = `
+                    <div id="admin-engine-recalc-header" class="admin-engine-recalc-header">Przeliczanie 0 / ${users.length}...</div>
+                    <div class="admin-engine-recalc-bar-track">
+                        <div id="admin-engine-recalc-bar-fill" class="admin-engine-recalc-bar-fill"></div>
+                    </div>
+                    <div id="admin-engine-recalc-log" class="admin-engine-recalc-log"></div>
+                `;
+            }
+
+            const headerEl = document.getElementById('admin-engine-recalc-header');
+            const barEl = document.getElementById('admin-engine-recalc-bar-fill');
+            const logEl = document.getElementById('admin-engine-recalc-log');
+
+            let okCount = 0;
+            let errCount = 0;
+
+            for (let i = 0; i < users.length; i++) {
+                const u = users[i];
+                const label = `${u.nickname || 'Użytkownik'} (ID ${u.id})`;
+                if (headerEl) {
+                    headerEl.textContent = `Przeliczanie ${i + 1} / ${users.length}: ${label}...`;
+                }
+
+                try {
+                    const res = await fetch('/api/admin/engine', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', ...this.getAuthHeaders() },
+                        body: JSON.stringify({ action: 'recalculate_user', userId: u.id }),
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok) {
+                        throw new Error(data.error || `HTTP ${res.status}`);
+                    }
+                    okCount++;
+                    const c = data.counts || {};
+                    if (logEl) {
+                        const row = document.createElement('div');
+                        row.className = 'admin-engine-recalc-row is-ok';
+                        row.innerHTML = `<span><strong>${this.escapeHtml(label)}</strong></span><span>OK: CF ${c.cf ?? 0} | CB ${c.cb ?? 0} | LLM ${c.llm ?? 0} | HYB ${c.hybrid ?? 0}</span>`;
+                        logEl.appendChild(row);
+                        logEl.scrollTop = logEl.scrollHeight;
+                    }
+                } catch (err) {
+                    errCount++;
+                    if (logEl) {
+                        const row = document.createElement('div');
+                        row.className = 'admin-engine-recalc-row is-err';
+                        row.innerHTML = `<span><strong>${this.escapeHtml(label)}</strong></span><span>Błąd: ${this.escapeHtml(err.message || 'nieznany błąd')}</span>`;
+                        logEl.appendChild(row);
+                        logEl.scrollTop = logEl.scrollHeight;
+                    }
+                }
+
+                if (barEl) {
+                    barEl.style.width = `${Math.round(((i + 1) / users.length) * 100)}%`;
+                }
+            }
+
+            if (headerEl) {
+                headerEl.textContent = `Zakończono: ${okCount} / ${users.length} OK${errCount > 0 ? `, błędów: ${errCount}` : ''}.`;
+            }
+
+            this.showNotification(
+                `Przeliczono ${okCount}/${users.length} użytkowników${errCount > 0 ? ` (błędów: ${errCount})` : ''}.`,
+                errCount > 0 ? 'warning' : 'success'
+            );
+
+            await this.loadAdminEngineStatus();
+        } catch (err) {
+            console.error('recalculateAllUsersFromAdmin error:', err);
+            this.showNotification(err.message || 'Błąd podczas przeliczania użytkowników.', 'error');
+        } finally {
+            this._adminRecalcAllRunning = false;
+            if (recalcBtn) recalcBtn.disabled = false;
+            if (reloadBtn) reloadBtn.disabled = false;
+            if (refreshBtn) refreshBtn.disabled = false;
         }
     }
 

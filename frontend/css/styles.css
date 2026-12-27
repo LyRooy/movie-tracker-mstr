@@ -6381,3 +6381,63 @@ body.transitions-enabled * {
     line-height: 1.4;
     word-break: break-word;
 }
+
+.admin-engine-recalc-progress {
+    background: var(--surface-color);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    padding: 0.9rem 1rem;
+    margin-bottom: 1rem;
+}
+
+.admin-engine-recalc-header {
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--text-color);
+    margin-bottom: 0.55rem;
+}
+
+.admin-engine-recalc-bar-track {
+    width: 100%;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--background-color);
+    overflow: hidden;
+    margin-bottom: 0.7rem;
+}
+
+.admin-engine-recalc-bar-fill {
+    height: 100%;
+    width: 0%;
+    background: var(--secondary-color);
+    border-radius: 999px;
+    transition: width 0.25s ease;
+}
+
+.admin-engine-recalc-log {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    max-height: 220px;
+    overflow-y: auto;
+    font-size: 0.84rem;
+}
+
+.admin-engine-recalc-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.35rem 0.6rem;
+    border-radius: 6px;
+    background: var(--background-color);
+}
+
+.admin-engine-recalc-row.is-ok {
+    border-left: 3px solid #2ecc71;
+}
+
+.admin-engine-recalc-row.is-err {
+    border-left: 3px solid #e74c3c;
+    color: #e74c3c;
+}

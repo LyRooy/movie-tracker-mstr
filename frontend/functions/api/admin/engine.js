@@ -77,6 +77,87 @@ export async function onRequest(context) {
     }
 
     if (method === 'POST') {
+      let body = {};
+      try {
+        body = await request.json();
+      } catch {
+        body = {};
+      }
+      const action = body?.action || 'reload';
+
+      if (action === 'list_active_users') {
+        const rows = await env.db.prepare(`
+          SELECT u.id, u.nickname
+          FROM users u
+          WHERE EXISTS (SELECT 1 FROM reviews r WHERE r.user_id = u.id)
+             OR EXISTS (SELECT 1 FROM watched w WHERE w.user_id = u.id AND IFNULL(w.status, 'watched') != 'dropped')
+             OR EXISTS (SELECT 1 FROM user_onboarding_movies o WHERE o.user_id = u.id)
+          ORDER BY u.id ASC
+        `).all();
+        return jsonResponse(
+          {
+            success: true,
+            users: rows?.results || [],
+          },
+          200,
+          corsHeaders
+        );
+      }
+
+      if (action === 'recalculate_user') {
+        const userId = parseInt(body?.userId, 10);
+        if (!Number.isInteger(userId) || userId <= 0) {
+          return jsonResponse({ error: 'Wymagany poprawny parametr userId.' }, 400, corsHeaders);
+        }
+
+        try {
+          const res = await fetch(`${FASTAPI_BASE_URL}/movies/user/${userId}/recommendations/force-recalculate`, {
+            method: 'POST',
+            headers: { 'X-API-Key': env.MVT_API_KEY || '' },
+            signal: AbortSignal.timeout(60000),
+          });
+
+          if (!res.ok) {
+            const errText = await res.text().catch(() => '');
+            return jsonResponse(
+              {
+                error: `Nie udało się przeliczyć użytkownika ID ${userId} (HTTP ${res.status})${errText ? `: ${errText.slice(0, 180)}` : ''}`,
+              },
+              502,
+              corsHeaders
+            );
+          }
+
+          const data = await res.json();
+          const counts = {
+            cf: (data.collaborative?.data || []).length,
+            cb: (data.content_based?.data || []).length,
+            llm: (data.llm_querec?.data || []).length,
+            hybrid: (data.hybrid_querec?.data || []).length,
+          };
+          return jsonResponse(
+            {
+              success: true,
+              userId,
+              status: data.status || 'success',
+              counts,
+            },
+            200,
+            corsHeaders
+          );
+        } catch (err) {
+          return jsonResponse(
+            {
+              error: err?.name === 'TimeoutError'
+                ? `Przekroczono limit czasu przeliczania dla użytkownika ID ${userId} (60 s).`
+                : (err?.message || 'Serwer domowy FastAPI jest niedostępny.'),
+            },
+            502,
+            corsHeaders
+          );
+        }
+      }
+
       try {
         const res = await fetch(`${FASTAPI_BASE_URL}/admin/engine/reload`, {
           method: 'POST',
