@@ -1,5 +1,6 @@
 import os
 import time
+import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Security
 from fastapi.security.api_key import APIKeyHeader
 from pydantic import BaseModel, Field
@@ -190,36 +191,46 @@ def _compute_cb_recommendations(
         movie_id_map = model_manager.movie_id_map
 
     if tfidf_matrix is not None and movie_id_map is not None and movie_indices is not None:
-        similar_scores = {}
-        for m_id in good_movies:
-            if m_id in movie_indices:
-                idx = movie_indices[m_id]
-                cosine_sim = cosine_similarity(tfidf_matrix[idx], tfidf_matrix).flatten()
+        valid_indices = [int(movie_indices[m_id]) for m_id in good_movies if m_id in movie_indices]
+        if valid_indices:
+            total_scores = np.zeros(tfidf_matrix.shape[0], dtype=np.float64)
+            chunk_size = 16
+            for start in range(0, len(valid_indices), chunk_size):
+                chunk = valid_indices[start:start + chunk_size]
+                sim_chunk = cosine_similarity(tfidf_matrix[chunk], tfidf_matrix)
+                sim_chunk[sim_chunk <= 0.01] = 0.0
+                total_scores += sim_chunk.sum(axis=0)
 
-                for sim_idx, score in enumerate(cosine_sim):
-                    if score > 0.01:
-                        sim_movie_id = int(movie_id_map[sim_idx])
-                        if sim_movie_id not in known_movie_ids:
-                            similar_scores[sim_movie_id] = similar_scores.get(sim_movie_id, 0) + score
+            for k_id in known_movie_ids:
+                if k_id in movie_indices:
+                    total_scores[int(movie_indices[k_id])] = 0.0
 
-        if similar_scores:
-            sorted_sims = sorted(similar_scores.items(), key=lambda x: x[1], reverse=True)[:10]
-            max_score = sorted_sims[0][1] if sorted_sims else 1
-            cb_recs = []
+            positive_indices = np.flatnonzero(total_scores > 0.0)
+            if positive_indices.size > 0:
+                candidate_k = min(int(positive_indices.size), 50)
+                if positive_indices.size > candidate_k:
+                    part = np.argpartition(total_scores[positive_indices], -candidate_k)[-candidate_k:]
+                    top_indices = positive_indices[part]
+                else:
+                    top_indices = positive_indices
 
-            for m_id, score in sorted_sims:
-                normalized_rating = 3.5 + (score / max_score) * 1.5
-                cb_recs.append(
+                sorted_sims = sorted(
+                    ((int(movie_id_map[idx]), float(total_scores[idx])) for idx in top_indices),
+                    key=lambda x: (-x[1], x[0]),
+                )[:10]
+                max_score = sorted_sims[0][1] if sorted_sims else 1.0
+                cb_recs = [
                     {
                         "movie_id": m_id,
-                        "rating": round(normalized_rating, 2),
+                        "rating": round(3.5 + (score / max_score) * 1.5, 2),
                     }
-                )
+                    for m_id, score in sorted_sims
+                ]
 
-            _persist_recommendations(user_id, cb_recs, REC_TYPE_CB, "CB", result)
-            duration_ms = round((time.perf_counter() - t0) * 1000, 2)
-            result["latency_ms"] = duration_ms
-            record_latency(user_id, REC_TYPE_CB, source, duration_ms, len(cb_recs))
+                _persist_recommendations(user_id, cb_recs, REC_TYPE_CB, "CB", result)
+                duration_ms = round((time.perf_counter() - t0) * 1000, 2)
+                result["latency_ms"] = duration_ms
+                record_latency(user_id, REC_TYPE_CB, source, duration_ms, len(cb_recs))
 
     return result
 

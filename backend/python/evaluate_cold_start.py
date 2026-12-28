@@ -272,21 +272,37 @@ def predict_cb_stage(
     if not good_movies:
         return [], round((time.perf_counter() - t0) * 1000, 2)
 
-    similar_scores: dict[int, float] = {}
-    for mid in good_movies:
-        if mid in movie_indices:
-            idx = movie_indices[mid]
-            cos_sim = cosine_similarity(tfidf_matrix[idx], tfidf_matrix).flatten()
-            for sim_idx, score in enumerate(cos_sim):
-                if score > 0.01:
-                    sim_mid = int(movie_id_map[sim_idx])
-                    if sim_mid not in exclude_ids:
-                        similar_scores[sim_mid] = similar_scores.get(sim_mid, 0.0) + float(score)
-
-    if not similar_scores:
+    valid_indices = [int(movie_indices[mid]) for mid in good_movies if mid in movie_indices]
+    if not valid_indices:
         return [], round((time.perf_counter() - t0) * 1000, 2)
 
-    sorted_sims = sorted(similar_scores.items(), key=lambda x: (-x[1], x[0]))[:top_k]
+    total_scores = np.zeros(tfidf_matrix.shape[0], dtype=np.float64)
+    chunk_size = 16
+    for start in range(0, len(valid_indices), chunk_size):
+        chunk = valid_indices[start:start + chunk_size]
+        sim_chunk = cosine_similarity(tfidf_matrix[chunk], tfidf_matrix)
+        sim_chunk[sim_chunk <= 0.01] = 0.0
+        total_scores += sim_chunk.sum(axis=0)
+
+    for excl_id in exclude_ids:
+        if excl_id in movie_indices:
+            total_scores[int(movie_indices[excl_id])] = 0.0
+
+    positive_indices = np.flatnonzero(total_scores > 0.0)
+    if positive_indices.size == 0:
+        return [], round((time.perf_counter() - t0) * 1000, 2)
+
+    candidate_k = min(int(positive_indices.size), max(top_k * 5, 50))
+    if positive_indices.size > candidate_k:
+        part = np.argpartition(total_scores[positive_indices], -candidate_k)[-candidate_k:]
+        top_indices = positive_indices[part]
+    else:
+        top_indices = positive_indices
+
+    sorted_sims = sorted(
+        ((int(movie_id_map[idx]), float(total_scores[idx])) for idx in top_indices),
+        key=lambda x: (-x[1], x[0]),
+    )[:top_k]
     top_ids = [mid for mid, _ in sorted_sims]
     return top_ids, round((time.perf_counter() - t0) * 1000, 2)
 

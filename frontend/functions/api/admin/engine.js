@@ -114,7 +114,7 @@ export async function onRequest(context) {
           const res = await fetch(`${FASTAPI_BASE_URL}/movies/user/${userId}/recommendations/force-recalculate`, {
             method: 'POST',
             headers: { 'X-API-Key': env.MVT_API_KEY || '' },
-            signal: AbortSignal.timeout(60000),
+            signal: AbortSignal.timeout(90000),
           });
 
           if (!res.ok) {
@@ -149,7 +149,7 @@ export async function onRequest(context) {
           return jsonResponse(
             {
               error: err?.name === 'TimeoutError'
-                ? `Przekroczono limit czasu przeliczania dla użytkownika ID ${userId} (60 s).`
+                ? `Przekroczono limit czasu przeliczania dla użytkownika ID ${userId} (90 s).`
                 : (err?.message || 'Serwer domowy FastAPI jest niedostępny.'),
             },
             502,
