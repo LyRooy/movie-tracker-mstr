@@ -2168,7 +2168,7 @@ h3 {
 
 .friends-list {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
     gap: 1.5rem;
 }
 
@@ -2178,12 +2178,14 @@ h3 {
 
 .friend-card {
     background-color: var(--surface-color);
-    padding: 1.5rem;
+    padding: 1.15rem 1.25rem;
     border-radius: 10px;
     box-shadow: var(--shadow);
     display: flex;
     align-items: center;
-    gap: 1rem;
+    gap: 0.9rem;
+    min-width: 0;
+    overflow: hidden;
     transition: var(--transition);
 }
 
@@ -2198,6 +2200,7 @@ h3 {
     border-radius: 50%;
     object-fit: cover;
     border: 3px solid var(--secondary-color);
+    flex-shrink: 0;
 }
 
 .friend-avatar {
@@ -2206,6 +2209,7 @@ h3 {
     border-radius: 50%;
     object-fit: cover;
     border: 3px solid var(--secondary-color);
+    flex-shrink: 0;
 }
 
 .friend-request-item {
@@ -2217,6 +2221,7 @@ h3 {
     border-radius: 10px;
     margin-bottom: 1rem;
     box-shadow: var(--shadow);
+    min-width: 0;
 }
 
 .friend-request-item img {
@@ -2225,13 +2230,42 @@ h3 {
     border-radius: 50%;
     object-fit: cover;
     border: 3px solid var(--secondary-color);
+    flex-shrink: 0;
+}
+
+.request-info {
+    flex: 1;
+    min-width: 0;
+}
+
+.request-info h4 {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.request-actions {
+    display: flex;
+    gap: 0.5rem;
+    flex-shrink: 0;
 }
 
 .friend-info {
     flex: 1;
+    min-width: 0;
+    overflow: hidden;
     display: flex;
     flex-direction: column;
     justify-content: center;
+}
+
+.friend-info h4 {
+    margin: 0 0 0.25rem;
+    font-size: 1rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
 }
 
 .friend-name {
@@ -2245,11 +2279,17 @@ h3 {
     font-size: 0.9rem;
 }
 
-.friend-info p { margin: 0; font-size: 0.95rem; }
+.friend-info p {
+    margin: 0;
+    font-size: 0.88rem;
+    color: var(--text-secondary);
+}
 
 .friend-actions {
     display: flex;
+    align-items: center;
     gap: 0.5rem;
+    flex-shrink: 0;
 }
 
 .friend-actions button {
@@ -2259,6 +2299,13 @@ h3 {
     cursor: pointer;
     transition: var(--transition);
     font-size: 0.9rem;
+}
+
+.friend-actions .btn-icon {
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    flex-shrink: 0;
 }
 
 .btn-icon {
@@ -2517,16 +2564,21 @@ h3 {
     border-radius: 50%;
     object-fit: cover;
     border: 2px solid var(--secondary-color);
+    flex-shrink: 0;
 }
 
 .user-search-info {
     flex: 1;
+    min-width: 0;
 }
 
 .user-search-name {
     font-weight: 600;
     color: var(--text-color);
     margin-bottom: 0.2rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .user-search-description {
@@ -4656,6 +4708,327 @@ body.transitions-enabled * {
     color: var(--text-secondary);
 }
 
+.fpm-stat-clickable {
+    cursor: pointer;
+    border-radius: 8px;
+    padding: 0.35rem 0.4rem;
+    transition: background-color 0.2s ease, transform 0.15s ease;
+}
+.fpm-stat-clickable:hover,
+.fpm-stat-clickable:focus-visible {
+    background-color: var(--surface-color);
+    transform: translateY(-1px);
+    outline: none;
+}
+
+/* ZAKŁADKI PROFILU ZNAJOMEGO */
+.fpm-tabs {
+    display: flex;
+    gap: 0.5rem;
+    padding: 0.65rem 1.5rem 0;
+    border-bottom: 1px solid var(--border-color);
+    background: var(--surface-color);
+    flex-shrink: 0;
+}
+
+.fpm-tab-btn {
+    background: transparent;
+    border: none;
+    border-bottom: 2px solid transparent;
+    color: var(--text-secondary);
+    padding: 0.55rem 0.9rem;
+    font-size: 0.92rem;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    transition: color 0.2s ease, border-color 0.2s ease;
+}
+
+.fpm-tab-btn:hover {
+    color: var(--text-color);
+}
+
+.fpm-tab-btn.active {
+    color: var(--secondary-color);
+    border-bottom-color: var(--secondary-color);
+}
+
+.fpm-tab-count {
+    font-size: 0.75rem;
+    padding: 0.1rem 0.45rem;
+    border-radius: 999px;
+    background: var(--background-color);
+    color: var(--text-secondary);
+    border: 1px solid var(--border-color);
+}
+
+.fpm-tab-btn.active .fpm-tab-count {
+    background: var(--secondary-color);
+    color: #fff;
+    border-color: var(--secondary-color);
+}
+
+/* ZAKŁADKA: LISTA FILMÓW ZNAJOMEGO */
+.fpm-list-panel {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.fpm-list-controls {
+    padding: 0.9rem 1.5rem 0.6rem;
+    border-bottom: 1px solid var(--border-color);
+    background: var(--surface-color);
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    flex-shrink: 0;
+}
+
+.fpm-status-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+}
+
+.fpm-chip {
+    background: var(--background-color);
+    border: 1px solid var(--border-color);
+    color: var(--text-secondary);
+    padding: 0.35rem 0.7rem;
+    border-radius: 999px;
+    font-size: 0.82rem;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    transition: all 0.15s ease;
+}
+
+.fpm-chip:hover {
+    border-color: var(--secondary-color);
+    color: var(--text-color);
+}
+
+.fpm-chip.active {
+    background: var(--secondary-color);
+    border-color: var(--secondary-color);
+    color: #fff;
+}
+
+.fpm-chip-count {
+    font-size: 0.74rem;
+    opacity: 0.85;
+}
+
+.fpm-list-filters-row {
+    display: flex;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+}
+
+.fpm-list-search {
+    flex: 1;
+    min-width: 180px;
+    padding: 0.5rem 0.75rem;
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+    background: var(--background-color);
+    color: var(--text-color);
+    font-size: 0.9rem;
+}
+
+.fpm-list-select {
+    padding: 0.5rem 0.65rem;
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+    background: var(--background-color);
+    color: var(--text-color);
+    font-size: 0.88rem;
+}
+
+.fpm-list-summary {
+    padding: 0.45rem 1.5rem 0.25rem;
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    flex-shrink: 0;
+}
+
+.fpm-movies-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0.5rem 1.5rem 1.25rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+}
+
+.fpm-movie-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.85rem;
+    padding: 0.65rem 0.8rem;
+    border-radius: 8px;
+    background: var(--background-color);
+    border: 1px solid var(--border-color);
+    cursor: pointer;
+    transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.fpm-movie-row:hover,
+.fpm-movie-row:focus-visible {
+    border-color: var(--secondary-color);
+    transform: translateY(-1px);
+    outline: none;
+}
+
+.fpm-movie-row img {
+    width: 46px;
+    height: 69px;
+    object-fit: cover;
+    border-radius: 4px;
+    flex-shrink: 0;
+    background: var(--surface-color);
+}
+
+.fpm-movie-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.28rem;
+}
+
+.fpm-movie-title {
+    font-size: 0.94rem;
+    font-weight: 600;
+    color: var(--text-color);
+    line-height: 1.25;
+}
+
+.fpm-movie-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.fpm-badge {
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 0.12rem 0.45rem;
+    border-radius: 999px;
+    line-height: 1.3;
+}
+
+.fpm-badge-type {
+    background: var(--surface-color);
+    color: var(--text-secondary);
+    border: 1px solid var(--border-color);
+}
+
+.fpm-status-watched {
+    background: rgba(46, 204, 113, 0.16);
+    color: #2ecc71;
+}
+
+.fpm-status-watching {
+    background: rgba(52, 152, 219, 0.16);
+    color: #3498db;
+}
+
+.fpm-status-planning {
+    background: rgba(241, 196, 15, 0.16);
+    color: #d4a017;
+}
+
+.fpm-status-dropped {
+    background: rgba(231, 76, 60, 0.16);
+    color: #e74c3c;
+}
+
+.fpm-movie-genre {
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+}
+
+.fpm-movie-date {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+}
+
+.fpm-movie-review {
+    margin: 0.1rem 0 0;
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+    font-style: italic;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    word-break: break-word;
+}
+
+.fpm-movie-rating {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    padding: 0.25rem 0.55rem;
+    border-radius: 6px;
+    white-space: nowrap;
+}
+
+.fpm-movie-rating.has-rating {
+    color: #f1c40f;
+    background: rgba(241, 196, 15, 0.12);
+}
+
+.fpm-movie-rating.no-rating {
+    color: var(--text-secondary);
+    font-size: 0.74rem;
+    font-weight: 500;
+}
+
+.fpm-list-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    padding: 2.5rem 1rem;
+    color: var(--text-secondary);
+    text-align: center;
+    font-size: 0.92rem;
+}
+
+.fpm-list-state i {
+    font-size: 1.5rem;
+    color: var(--secondary-color);
+}
+
+.fpm-list-error i {
+    color: var(--accent-color);
+}
+
+.fpm-list-more-wrap {
+    display: flex;
+    justify-content: center;
+    padding: 0.65rem 0 0.25rem;
+}
+
+#movie-modal {
+    z-index: 2100;
+}
+
 /* DOLNA CZĘŚĆ: 2 kolumny */
 .fpm-body {
     display: grid;
@@ -4765,6 +5138,9 @@ body.transitions-enabled * {
     .fpm-badges-col { border-right: none; border-bottom: 1px solid var(--border-color); }
     .fpm-activity-col { overflow: visible; }
     .fpm-activity-scroll { overflow: visible; max-height: none; }
+    .fpm-list-controls { padding: 0.75rem 1rem 0.55rem; }
+    .fpm-list-summary { padding: 0.4rem 1rem 0.2rem; }
+    .fpm-movies-scroll { padding: 0.5rem 1rem 1rem; }
 }
 
 @media (max-width: 520px) {
@@ -4776,6 +5152,12 @@ body.transitions-enabled * {
     .fpm-stats { padding: 0.6rem 1rem; }
     .fpm-stat strong { font-size: 1.1rem; }
     .fpm-badges-col, .fpm-activity-col { padding: 1rem; }
+    .fpm-tabs { padding: 0.5rem 0.75rem 0; gap: 0.25rem; }
+    .fpm-tab-btn { font-size: 0.85rem; padding: 0.5rem 0.65rem; }
+    .fpm-list-filters-row { flex-direction: column; }
+    .fpm-list-search, .fpm-list-select { width: 100%; min-width: 0; font-size: 16px; }
+    .fpm-movie-row { padding: 0.55rem 0.65rem; gap: 0.65rem; flex-wrap: wrap; }
+    .fpm-movie-rating { margin-left: auto; }
 }
 
 /* Legacy dla innych miejsc używających .profile-header etc. */

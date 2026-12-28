@@ -1600,23 +1600,26 @@ class MovieTracker {
         if (headerAddBtn) headerAddBtn.style.display = '';
         container.classList.remove('empty-center');
 
-        container.innerHTML = friends.map(friend => `
+        container.innerHTML = friends.map(friend => {
+            const safeNick = this.escapeHtml(friend.nickname || '');
+            return `
             <div class="friend-card">
-                <img src="${friend.avatar_url || '/images/default-avatar.png'}" alt="${friend.nickname}">
-                    <div class="friend-info">
-                    <h4>${friend.nickname}</h4>
+                <img src="${friend.avatar_url || '/images/default-avatar.png'}" alt="${safeNick}">
+                <div class="friend-info">
+                    <h4 title="${safeNick}">${safeNick}</h4>
                     <p>${friend.total_movies || 0} filmów&nbsp;&bull;&nbsp;${friend.total_series || 0}&nbsp;seriali</p>
                 </div>
                 <div class="friend-actions">
                     <button type="button" class="btn-icon" onclick="app.viewFriendProfile(${friend.user_id})" title="Zobacz profil">
                         <i class="fas fa-eye"></i>
                     </button>
-                    <button class="btn-icon btn-danger" onclick="app.removeFriend(${friend.friendship_id}, 'friend')" title="Usuń znajomego">
+                    <button type="button" class="btn-icon btn-danger" onclick="app.removeFriend(${friend.friendship_id}, 'friend')" title="Usuń znajomego">
                         <i class="fas fa-user-times"></i>
                     </button>
                 </div>
             </div>
-        `).join('');
+        `;
+        }).join('');
     }
 
     updateFriendsStats(count) {
@@ -2068,18 +2071,46 @@ class MovieTracker {
         profile.recentActivity = Array.isArray(profile.recentActivity) ? profile.recentActivity : (profile.recentActivity || []);
         profile.stats = profile.stats || {};
 
+        const isAcceptedFriend = Boolean(profile.friendship && profile.friendship.status === 'accepted');
+        const totalTracked = profile.stats.totalTracked || (
+            (profile.stats.watchedMovies || 0) +
+            (profile.stats.watchedSeries || 0) +
+            (profile.stats.watching || 0) +
+            (profile.stats.planning || 0) +
+            (profile.stats.dropped || 0)
+        );
+
+        this._friendProfileState = {
+            userId: profile.id,
+            nickname: profile.nickname || '',
+            isAcceptedFriend,
+            loaded: false,
+            loading: false,
+            error: null,
+            items: [],
+            counts: null,
+            activeTab: 'overview',
+            status: 'all',
+            type: 'all',
+            sort: 'date_desc',
+            query: '',
+            limit: 40
+        };
+
         const avatar = profile.avatar_url || '/images/default-avatar.png';
-        const memberSince = new Date(profile.created_at).toLocaleDateString('pl-PL', { 
-            year: 'numeric', 
-            month: 'long' 
+        const safeNick = this.escapeHtml(profile.nickname || '');
+        const safeDesc = this.escapeHtml(profile.description || '');
+        const memberSince = new Date(profile.created_at).toLocaleDateString('pl-PL', {
+            year: 'numeric',
+            month: 'long'
         });
 
         const badgesHtml = (profile.badges || []).length > 0
             ? profile.badges.map(badge => `
-                <div class="badge-item" title="${badge.description}">
-                    <i class="fas ${badge.image_url || 'fa-award'}"></i>
-                    <span>${badge.name}</span>
-                    ${badge.level && badge.level !== 'none' ? `<span class="badge-level">${badge.level}</span>` : ''}
+                <div class="badge-item" title="${this.escapeHtml(badge.description || '')}">
+                    <i class="fas ${this.escapeHtml(badge.image_url || 'fa-award')}"></i>
+                    <span>${this.escapeHtml(badge.name || '')}</span>
+                    ${badge.level && badge.level !== 'none' ? `<span class="badge-level">${this.escapeHtml(badge.level)}</span>` : ''}
                 </div>
             `).join('')
             : '<p class="no-badges">Brak odznak</p>';
@@ -2087,12 +2118,13 @@ class MovieTracker {
         const recentActivityHtml = (profile.recentActivity || []).length > 0
             ? profile.recentActivity.map(item => {
                 const poster = this.getPosterUrl(item);
+                const safeTitle = this.escapeHtml(item.title || '');
                 const stars = item.rating ? '★'.repeat(item.rating) + '☆'.repeat(5 - item.rating) : 'Brak oceny';
                 return `
                     <div class="activity-item">
-                        <img src="${poster}" alt="${item.title}">
+                        <img src="${poster}" alt="${safeTitle}">
                         <div class="activity-info">
-                            <h4>${item.title}</h4>
+                            <h4>${safeTitle}</h4>
                             <p>Obejrzano: ${this.formatDate(item.watched_date)}</p>
                             ${item.rating ? `<p>Ocena: ${stars}</p>` : ''}
                         </div>
@@ -2101,6 +2133,51 @@ class MovieTracker {
             }).join('')
             : '<p class="no-activity">Brak ostatniej aktywności</p>';
 
+        const statClickableAttrs = (status, type) => isAcceptedFriend
+            ? `class="fpm-stat fpm-stat-clickable" role="button" tabindex="0" data-fpm-preset-status="${status}" data-fpm-preset-type="${type}" title="Pokaż na liście znajomego"`
+            : `class="fpm-stat"`;
+
+        const tabsHtml = isAcceptedFriend ? `
+                    <div class="fpm-tabs" role="tablist" aria-label="Sekcje profilu znajomego">
+                        <button type="button" class="fpm-tab-btn active" role="tab" aria-selected="true" data-fpm-tab="overview">
+                            <i class="fas fa-user"></i> Przegląd
+                        </button>
+                        <button type="button" class="fpm-tab-btn" role="tab" aria-selected="false" data-fpm-tab="list">
+                            <i class="fas fa-list"></i> Lista filmów <span class="fpm-tab-count" id="fpm-list-tab-count">${totalTracked}</span>
+                        </button>
+                    </div>
+        ` : '';
+
+        const listPanelHtml = isAcceptedFriend ? `
+                    <div id="fpm-panel-list" class="fpm-list-panel" style="display: none;">
+                        <div class="fpm-list-controls">
+                            <div class="fpm-status-chips" role="group" aria-label="Filtr statusu">
+                                <button type="button" class="fpm-chip active" data-fpm-status="all">Wszystkie <span class="fpm-chip-count" data-fpm-count="all">-</span></button>
+                                <button type="button" class="fpm-chip" data-fpm-status="watched">Obejrzane <span class="fpm-chip-count" data-fpm-count="watched">-</span></button>
+                                <button type="button" class="fpm-chip" data-fpm-status="watching">Oglądane <span class="fpm-chip-count" data-fpm-count="watching">-</span></button>
+                                <button type="button" class="fpm-chip" data-fpm-status="planning">Planowane <span class="fpm-chip-count" data-fpm-count="planning">-</span></button>
+                                <button type="button" class="fpm-chip" data-fpm-status="dropped">Porzucone <span class="fpm-chip-count" data-fpm-count="dropped">-</span></button>
+                            </div>
+                            <div class="fpm-list-filters-row">
+                                <input type="text" id="fpm-list-search" class="fpm-list-search" placeholder="Szukaj po tytule lub gatunku..." autocomplete="off">
+                                <select id="fpm-list-type" class="fpm-list-select" aria-label="Typ produkcji">
+                                    <option value="all">Wszystkie typy</option>
+                                    <option value="movie">Filmy</option>
+                                    <option value="series">Seriale</option>
+                                </select>
+                                <select id="fpm-list-sort" class="fpm-list-select" aria-label="Sortowanie">
+                                    <option value="date_desc">Ostatnio dodane</option>
+                                    <option value="rating_desc">Najwyżej ocenione</option>
+                                    <option value="rating_asc">Najniżej ocenione</option>
+                                    <option value="title_asc">Tytuł A-Z</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div id="fpm-list-summary" class="fpm-list-summary"></div>
+                        <div id="fpm-movies-scroll" class="fpm-movies-scroll"></div>
+                    </div>
+        ` : '';
+
         const modalHtml = `
             <div class="modal active" id="friend-profile-modal" role="dialog" aria-modal="true" aria-labelledby="friend-profile-title">
                 <div class="modal-content profile-modal">
@@ -2108,11 +2185,11 @@ class MovieTracker {
 
                     <!-- GÓRNY PASEK: avatar + info + przyciski -->
                     <div class="fpm-header">
-                        <img src="${avatar}" alt="${profile.nickname}" class="fpm-avatar">
+                        <img src="${avatar}" alt="${safeNick}" class="fpm-avatar">
                         <div class="fpm-info">
-                            <h2 id="friend-profile-title">${profile.nickname}</h2>
+                            <h2 id="friend-profile-title">${safeNick}</h2>
                             ${profile.friendship ? `<span class="friendship-status ${profile.friendship.status}">${profile.friendship.status === 'pending' ? 'Oczekujące' : profile.friendship.status === 'accepted' ? 'Znajomi' : profile.friendship.status === 'rejected' ? 'Odrzucone' : profile.friendship.status}</span>` : ''}
-                            <p class="fpm-desc">${profile.description || ''}</p>
+                            <p class="fpm-desc">${safeDesc}</p>
                             <p class="fpm-since"><i class="fas fa-calendar-alt"></i> Członek od ${memberSince}</p>
                         </div>
                         <div class="fpm-actions">
@@ -2122,22 +2199,22 @@ class MovieTracker {
 
                     <!-- STATYSTYKI - jeden rząd -->
                     <div class="fpm-stats">
-                        <div class="fpm-stat">
+                        <div ${statClickableAttrs('watched', 'movie')}>
                             <i class="fas fa-film"></i>
                             <strong>${profile.stats.watchedMovies || 0}</strong>
                             <span>Filmy</span>
                         </div>
-                        <div class="fpm-stat">
+                        <div ${statClickableAttrs('watched', 'series')}>
                             <i class="fas fa-tv"></i>
                             <strong>${profile.stats.watchedSeries || 0}</strong>
                             <span>Seriale</span>
                         </div>
-                        <div class="fpm-stat">
+                        <div ${statClickableAttrs('watching', 'all')}>
                             <i class="fas fa-eye"></i>
                             <strong>${profile.stats.watching || 0}</strong>
                             <span>Oglądane</span>
                         </div>
-                        <div class="fpm-stat">
+                        <div ${statClickableAttrs('planning', 'all')}>
                             <i class="fas fa-calendar"></i>
                             <strong>${profile.stats.planning || 0}</strong>
                             <span>Planowane</span>
@@ -2149,8 +2226,10 @@ class MovieTracker {
                         </div>
                     </div>
 
+                    ${tabsHtml}
+
                     <!-- DOLNA CZĘŚĆ: odznaki (lewo) + aktywność ze scrollem (prawo) -->
-                    <div class="fpm-body">
+                    <div id="fpm-panel-overview" class="fpm-body">
                         <div class="fpm-badges-col">
                             <h3 class="fpm-section-title"><i class="fas fa-award"></i> Odznaki</h3>
                             <div class="fpm-badges-row">
@@ -2164,6 +2243,8 @@ class MovieTracker {
                             </div>
                         </div>
                     </div>
+
+                    ${listPanelHtml}
                 </div>
             </div>
         `;
@@ -2195,6 +2276,312 @@ class MovieTracker {
                 this.closeFriendProfileModal();
             }
         });
+
+        if (isAcceptedFriend) {
+            modal.querySelectorAll('.fpm-tab-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    this.switchFriendProfileTab(btn.dataset.fpmTab);
+                });
+            });
+
+            modal.querySelectorAll('.fpm-stat-clickable').forEach(statEl => {
+                const openPreset = () => {
+                    this.switchFriendProfileTab('list', {
+                        status: statEl.dataset.fpmPresetStatus || 'all',
+                        type: statEl.dataset.fpmPresetType || 'all'
+                    });
+                };
+                statEl.addEventListener('click', openPreset);
+                statEl.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openPreset();
+                    }
+                });
+            });
+
+            modal.querySelectorAll('.fpm-chip').forEach(chip => {
+                chip.addEventListener('click', () => {
+                    if (!this._friendProfileState) return;
+                    this._friendProfileState.status = chip.dataset.fpmStatus || 'all';
+                    this._friendProfileState.limit = 40;
+                    modal.querySelectorAll('.fpm-chip').forEach(c => c.classList.toggle('active', c === chip));
+                    this.renderFriendMoviesList();
+                });
+            });
+
+            const searchInput = modal.querySelector('#fpm-list-search');
+            if (searchInput) {
+                searchInput.addEventListener('input', () => {
+                    if (!this._friendProfileState) return;
+                    this._friendProfileState.query = searchInput.value.trim().toLowerCase();
+                    this._friendProfileState.limit = 40;
+                    this.renderFriendMoviesList();
+                });
+            }
+
+            const typeSelect = modal.querySelector('#fpm-list-type');
+            if (typeSelect) {
+                typeSelect.addEventListener('change', () => {
+                    if (!this._friendProfileState) return;
+                    this._friendProfileState.type = typeSelect.value || 'all';
+                    this._friendProfileState.limit = 40;
+                    this.renderFriendMoviesList();
+                });
+            }
+
+            const sortSelect = modal.querySelector('#fpm-list-sort');
+            if (sortSelect) {
+                sortSelect.addEventListener('change', () => {
+                    if (!this._friendProfileState) return;
+                    this._friendProfileState.sort = sortSelect.value || 'date_desc';
+                    this._friendProfileState.limit = 40;
+                    this.renderFriendMoviesList();
+                });
+            }
+        }
+    }
+
+    switchFriendProfileTab(tabName, preset = null) {
+        const state = this._friendProfileState;
+        const modal = document.getElementById('friend-profile-modal');
+        if (!state || !modal || !state.isAcceptedFriend) return;
+
+        const targetTab = tabName === 'list' ? 'list' : 'overview';
+        state.activeTab = targetTab;
+
+        modal.querySelectorAll('.fpm-tab-btn').forEach(btn => {
+            const isActive = btn.dataset.fpmTab === targetTab;
+            btn.classList.toggle('active', isActive);
+            btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+        });
+
+        const overviewPanel = modal.querySelector('#fpm-panel-overview');
+        const listPanel = modal.querySelector('#fpm-panel-list');
+        if (overviewPanel) overviewPanel.style.display = targetTab === 'overview' ? '' : 'none';
+        if (listPanel) listPanel.style.display = targetTab === 'list' ? 'flex' : 'none';
+
+        if (targetTab === 'list') {
+            if (preset) {
+                state.status = preset.status || 'all';
+                state.type = preset.type || 'all';
+                state.limit = 40;
+                modal.querySelectorAll('.fpm-chip').forEach(chip => {
+                    chip.classList.toggle('active', (chip.dataset.fpmStatus || 'all') === state.status);
+                });
+                const typeSelect = modal.querySelector('#fpm-list-type');
+                if (typeSelect) typeSelect.value = state.type;
+            }
+
+            if (!state.loaded && !state.loading) {
+                this.loadFriendMoviesList(state.userId);
+            } else {
+                this.renderFriendMoviesList();
+            }
+        }
+    }
+
+    async loadFriendMoviesList(userId) {
+        const state = this._friendProfileState;
+        const scrollEl = document.getElementById('fpm-movies-scroll');
+        const summaryEl = document.getElementById('fpm-list-summary');
+        if (!state || state.userId !== userId || !scrollEl) return;
+
+        state.loading = true;
+        state.error = null;
+        if (summaryEl) summaryEl.textContent = '';
+        scrollEl.innerHTML = `
+            <div class="fpm-list-state">
+                <i class="fas fa-spinner fa-spin"></i>
+                <span>Ładowanie listy znajomego...</span>
+            </div>
+        `;
+
+        try {
+            const response = await fetch(`/api/users/${userId}/movies`, {
+                headers: this.getAuthHeaders()
+            });
+
+            if (!response.ok) {
+                let errMsg = 'Nie udało się pobrać listy znajomego';
+                try {
+                    const errData = await response.json();
+                    if (errData && errData.error) errMsg = errData.error;
+                } catch (e) { /* ignore */ }
+                throw new Error(errMsg);
+            }
+
+            const data = await response.json();
+            if (!this._friendProfileState || this._friendProfileState.userId !== userId) return;
+
+            this._friendProfileState.items = Array.isArray(data.items) ? data.items : [];
+            this._friendProfileState.counts = data.counts || null;
+            this._friendProfileState.loaded = true;
+            this._friendProfileState.loading = false;
+
+            const modal = document.getElementById('friend-profile-modal');
+            if (modal && data.counts) {
+                const tabCount = modal.querySelector('#fpm-list-tab-count');
+                if (tabCount && typeof data.counts.all === 'number') {
+                    tabCount.textContent = String(data.counts.all);
+                }
+                ['all', 'watched', 'watching', 'planning', 'dropped'].forEach(key => {
+                    const countEl = modal.querySelector(`[data-fpm-count="${key}"]`);
+                    if (countEl) countEl.textContent = String(data.counts[key] ?? 0);
+                });
+            }
+
+            this.renderFriendMoviesList();
+        } catch (error) {
+            if (!this._friendProfileState || this._friendProfileState.userId !== userId) return;
+            this._friendProfileState.loading = false;
+            this._friendProfileState.error = error.message || 'Błąd pobierania listy';
+
+            const currentScroll = document.getElementById('fpm-movies-scroll');
+            if (currentScroll) {
+                currentScroll.innerHTML = `
+                    <div class="fpm-list-state fpm-list-error">
+                        <i class="fas fa-exclamation-triangle"></i>
+                        <span>${this.escapeHtml(this._friendProfileState.error)}</span>
+                        <button type="button" class="btn btn-secondary btn-sm" id="fpm-retry-list-btn">Spróbuj ponownie</button>
+                    </div>
+                `;
+                const retryBtn = currentScroll.querySelector('#fpm-retry-list-btn');
+                if (retryBtn) {
+                    retryBtn.addEventListener('click', () => this.loadFriendMoviesList(userId));
+                }
+            }
+        }
+    }
+
+    renderFriendMoviesList() {
+        const state = this._friendProfileState;
+        const scrollEl = document.getElementById('fpm-movies-scroll');
+        const summaryEl = document.getElementById('fpm-list-summary');
+        if (!state || !scrollEl) return;
+        if (state.loading) return;
+
+        const statusLabels = {
+            watched: 'Obejrzane',
+            watching: 'Oglądane',
+            planning: 'Planowane',
+            dropped: 'Porzucone'
+        };
+
+        let filtered = state.items.filter(item => {
+            if (state.status !== 'all' && item.status !== state.status) return false;
+            if (state.type !== 'all' && item.type !== state.type) return false;
+            if (state.query) {
+                const title = String(item.title || '').toLowerCase();
+                const genre = String(item.genre || '').toLowerCase();
+                if (!title.includes(state.query) && !genre.includes(state.query)) return false;
+            }
+            return true;
+        });
+
+        filtered = filtered.slice();
+        if (state.sort === 'rating_desc') {
+            filtered.sort((a, b) => (b.rating || 0) - (a.rating || 0) || String(a.title || '').localeCompare(String(b.title || ''), 'pl'));
+        } else if (state.sort === 'rating_asc') {
+            filtered.sort((a, b) => {
+                const ra = a.rating || 0;
+                const rb = b.rating || 0;
+                if (ra === 0 && rb !== 0) return 1;
+                if (rb === 0 && ra !== 0) return -1;
+                return ra - rb || String(a.title || '').localeCompare(String(b.title || ''), 'pl');
+            });
+        } else if (state.sort === 'title_asc') {
+            filtered.sort((a, b) => String(a.title || '').localeCompare(String(b.title || ''), 'pl'));
+        } else {
+            filtered.sort((a, b) => String(b.watched_date || '').localeCompare(String(a.watched_date || '')));
+        }
+
+        const visible = filtered.slice(0, state.limit);
+        if (summaryEl) {
+            if (filtered.length === 0) {
+                summaryEl.textContent = '0 pozycji';
+            } else {
+                summaryEl.textContent = `Wyświetlono ${visible.length} z ${filtered.length} pozycji`;
+            }
+        }
+
+        if (filtered.length === 0) {
+            scrollEl.innerHTML = `
+                <div class="fpm-list-state">
+                    <i class="fas fa-film"></i>
+                    <span>Brak pozycji pasujących do wybranych filtrów.</span>
+                </div>
+            `;
+            return;
+        }
+
+        const rowsHtml = visible.map(item => {
+            const poster = this.getPosterUrl(item);
+            const safeTitle = this.escapeHtml(item.title || '');
+            const safeGenre = this.escapeHtml(item.genre || '');
+            const year = item.year ? ` (${this.escapeHtml(String(item.year))})` : '';
+            const typeLabel = item.type === 'series' ? 'Serial' : 'Film';
+            const statusClass = statusLabels[item.status] ? item.status : 'watched';
+            const statusLabel = statusLabels[statusClass];
+            const dateHtml = item.watched_date ? `<span class="fpm-movie-date">${this.escapeHtml(this.formatDate(item.watched_date))}</span>` : '';
+            const reviewHtml = item.review && item.review.trim() !== ''
+                ? `<p class="fpm-movie-review">&ldquo;${this.escapeHtml(item.review.trim())}&rdquo;</p>`
+                : '';
+            const ratingHtml = item.rating > 0
+                ? `<div class="fpm-movie-rating has-rating"><i class="fas fa-star"></i><span>${item.rating}/5</span></div>`
+                : `<div class="fpm-movie-rating no-rating">Brak oceny</div>`;
+
+            return `
+                <div class="fpm-movie-row" role="button" tabindex="0" data-movie-id="${item.id}">
+                    <img src="${poster}" alt="${safeTitle}" loading="lazy">
+                    <div class="fpm-movie-info">
+                        <div class="fpm-movie-title">${safeTitle}${year}</div>
+                        <div class="fpm-movie-meta">
+                            <span class="fpm-badge fpm-badge-type">${typeLabel}</span>
+                            <span class="fpm-badge fpm-status-${statusClass}">${statusLabel}</span>
+                            ${safeGenre ? `<span class="fpm-movie-genre">${safeGenre}</span>` : ''}
+                        </div>
+                        ${dateHtml}
+                        ${reviewHtml}
+                    </div>
+                    ${ratingHtml}
+                </div>
+            `;
+        }).join('');
+
+        const remaining = filtered.length - visible.length;
+        const loadMoreHtml = remaining > 0
+            ? `<div class="fpm-list-more-wrap"><button type="button" class="btn btn-secondary btn-sm" id="fpm-list-load-more">Pokaż więcej (${remaining})</button></div>`
+            : '';
+
+        scrollEl.innerHTML = rowsHtml + loadMoreHtml;
+
+        scrollEl.querySelectorAll('.fpm-movie-row').forEach(rowEl => {
+            const openItem = () => {
+                const movieId = Number(rowEl.dataset.movieId);
+                const friendItem = state.items.find(m => Number(m.id) === movieId);
+                if (!friendItem) return;
+                const ownList = Array.isArray(this.movies) ? this.movies : [];
+                const ownMovie = ownList.find(m => Number(m.id) === movieId);
+                this.openMovieModal(ownMovie || friendItem, false);
+            };
+            rowEl.addEventListener('click', openItem);
+            rowEl.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    openItem();
+                }
+            });
+        });
+
+        const loadMoreBtn = scrollEl.querySelector('#fpm-list-load-more');
+        if (loadMoreBtn) {
+            loadMoreBtn.addEventListener('click', () => {
+                if (!this._friendProfileState) return;
+                this._friendProfileState.limit += 40;
+                this.renderFriendMoviesList();
+            });
+        }
     }
 
     getProfileFriendshipControls(profile) {
@@ -2228,6 +2615,7 @@ class MovieTracker {
     }
 
     closeFriendProfileModal() {
+        this._friendProfileState = null;
         const modal = document.getElementById('friend-profile-modal');
         if (modal) {
             modal.classList.remove('active');

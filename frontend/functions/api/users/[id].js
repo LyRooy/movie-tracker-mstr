@@ -51,7 +51,9 @@ export async function onRequest(context) {
         COUNT(CASE WHEN w.status = 'watched' AND m.media_type = 'movie' THEN 1 END) as watched_movies,
         COUNT(CASE WHEN w.status = 'watched' AND m.media_type = 'series' THEN 1 END) as watched_series,
         COUNT(CASE WHEN w.status = 'watching' THEN 1 END) as watching,
-        COUNT(CASE WHEN w.status = 'planning' THEN 1 END) as planning
+        COUNT(CASE WHEN w.status = 'planning' THEN 1 END) as planning,
+        COUNT(CASE WHEN w.status = 'dropped' THEN 1 END) as dropped,
+        COUNT(*) as total_tracked
       FROM watched w
       JOIN movies m ON w.movie_id = m.id
       WHERE w.user_id = ?
@@ -81,6 +83,7 @@ export async function onRequest(context) {
         m.id,
         m.title,
         m.poster_url,
+        m.poster_path,
         m.genre,
         m.media_type,
         w.watched_date,
@@ -122,21 +125,33 @@ export async function onRequest(context) {
         watchedSeries: stats?.watched_series || 0,
         watching: stats?.watching || 0,
         planning: stats?.planning || 0,
+        dropped: stats?.dropped || 0,
+        totalTracked: stats?.total_tracked || 0,
         friends: friendsCount?.count || 0
       },
       badges: badges.results || [],
-      recentActivity: (recentActivity.results || []).map(a => ({
-        ...a,
-        poster_url: (a.poster_url && a.poster_url.startsWith('http://')) ? a.poster_url.replace('http://', 'https://') : a.poster_url,
-        poster: (a.poster_url && a.poster_url.startsWith('http://')) ? a.poster_url.replace('http://', 'https://') : a.poster_url || `https://placehold.co/60x90/cccccc/666666/png?text=${encodeURIComponent(a.title)}`,
-        genre: (function(g) {
-          if (!g) return '';
-          const key = g.toLowerCase().replace(/_/g, ' ').trim();
-          if (key === 'drama' || key === 'dramat') return 'Dramat';
-          if (key === 'science fiction' || key === 'science_fiction' || key === 'science-fiction') return 'Sci-Fi';
-          return g.replace(/_/g, ' ');
-        })(a.genre)
-      })),
+      recentActivity: (recentActivity.results || []).map(a => {
+        let posterUrl = null;
+        if (a.poster_url && typeof a.poster_url === 'string' && a.poster_url.trim() !== '') {
+          const trimmed = a.poster_url.trim();
+          posterUrl = trimmed.startsWith('http://') ? trimmed.replace('http://', 'https://') : trimmed;
+        } else if (a.poster_path && typeof a.poster_path === 'string' && a.poster_path.trim() !== '') {
+          const p = a.poster_path.trim();
+          posterUrl = `https://image.tmdb.org/t/p/w200${p.startsWith('/') ? p : '/' + p}`;
+        }
+        return {
+          ...a,
+          poster_url: posterUrl,
+          poster: posterUrl || `https://placehold.co/60x90/cccccc/666666/png?text=${encodeURIComponent(a.title)}`,
+          genre: (function(g) {
+            if (!g) return '';
+            const key = g.toLowerCase().replace(/_/g, ' ').trim();
+            if (key === 'drama' || key === 'dramat') return 'Dramat';
+            if (key === 'science fiction' || key === 'science_fiction' || key === 'science-fiction') return 'Sci-Fi';
+            return g.replace(/_/g, ' ');
+          })(a.genre)
+        };
+      }),
       friendship: friendship ? {
         id: friendship.friendship_id,
         status: friendship.status,

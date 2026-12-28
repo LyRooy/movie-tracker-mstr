@@ -1,0 +1,199 @@
+// Endpoint API do pobierania pełnej listy filmów i seriali zaakceptowanego znajomego
+export async function onRequest(context) {
+  const { request, env, params } = context;
+  const method = request.method;
+
+  const corsHeaders = {
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+  };
+
+  if (method === 'OPTIONS') {
+    return new Response(null, { headers: corsHeaders });
+  }
+
+  if (method !== 'GET') {
+    return new Response('Method not allowed', {
+      status: 405,
+      headers: corsHeaders,
+    });
+  }
+
+  try {
+    const userId = await getUserIdFromRequest(request);
+    if (!userId) {
+      return new Response(JSON.stringify({ error: 'Authentication required' }), {
+        status: 401,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const rawTargetId = String(params.id || '').trim();
+    const targetUserId = /^\d+$/.test(rawTargetId) ? Number(rawTargetId) : NaN;
+    if (!Number.isInteger(targetUserId) || targetUserId <= 0) {
+      return new Response(JSON.stringify({ error: 'Nieprawidłowe ID użytkownika' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const targetUser = await env.db.prepare(`
+      SELECT id FROM users WHERE id = ?
+    `).bind(targetUserId).first();
+
+    if (!targetUser) {
+      return new Response(JSON.stringify({ error: 'User not found' }), {
+        status: 404,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    // Dostęp tylko dla właściciela listy lub zaakceptowanego znajomego
+    if (Number(userId) !== targetUserId) {
+      const accepted = await env.db.prepare(`
+        SELECT id FROM friends
+        WHERE ((user1_id = ? AND user2_id = ?) OR (user1_id = ? AND user2_id = ?))
+          AND status = 'accepted'
+        LIMIT 1
+      `).bind(userId, targetUserId, targetUserId, userId).first();
+
+      if (!accepted) {
+        return new Response(JSON.stringify({ error: 'Lista jest dostępna tylko dla zaakceptowanych znajomych' }), {
+          status: 403,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+    }
+
+    const result = await env.db.prepare(`
+      SELECT
+        m.id,
+        m.title,
+        m.media_type AS type,
+        m.release_date,
+        strftime('%Y', m.release_date) AS year,
+        m.genre,
+        m.genres,
+        m.poster_url,
+        m.poster_path,
+        m.description,
+        m.duration,
+        m.vote_average,
+        COALESCE(w.status, 'watched') AS status,
+        w.watched_date,
+        r.rating,
+        r.content AS review,
+        r.created_at AS review_created_at
+      FROM movies m
+      LEFT JOIN watched w ON w.movie_id = m.id AND w.user_id = ?
+      LEFT JOIN reviews r ON r.movie_id = m.id AND r.user_id = ?
+      WHERE (w.id IS NOT NULL OR r.id IS NOT NULL)
+      ORDER BY COALESCE(w.watched_date, r.created_at, m.created_at) DESC
+    `).bind(targetUserId, targetUserId).all();
+
+    const rows = result?.results || [];
+    const counts = {
+      all: 0,
+      watched: 0,
+      watching: 0,
+      planning: 0,
+      dropped: 0,
+    };
+
+    const items = rows.map(row => {
+      const status = row.status || 'watched';
+      counts.all += 1;
+      if (status === 'watched' || status === 'watching' || status === 'planning' || status === 'dropped') {
+        counts[status] += 1;
+      }
+
+      const posterUrl = normalizePosterUrl(row.poster_url, row.poster_path);
+
+      return {
+        id: row.id,
+        title: row.title,
+        type: row.type,
+        release_date: row.release_date,
+        year: row.year,
+        genre: normalizeGenre(row.genre || row.genres || ''),
+        poster_url: posterUrl,
+        poster: posterUrl,
+        poster_path: row.poster_path || null,
+        description: row.description || '',
+        duration: row.duration || null,
+        vote_average: row.vote_average ?? null,
+        status,
+        watched_date: row.watched_date || row.review_created_at || null,
+        rating: row.rating ? Number(row.rating) : 0,
+        review: row.review || '',
+        review_created_at: row.review_created_at || null,
+      };
+    });
+
+    return new Response(JSON.stringify({
+      userId: targetUserId,
+      counts,
+      items,
+    }), {
+      status: 200,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  } catch (error) {
+    console.error('Error fetching friend movies:', error);
+    return new Response(JSON.stringify({
+      error: error.message,
+      stack: error.stack,
+    }), {
+      status: 500,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
+}
+
+function normalizePosterUrl(posterUrl, posterPath) {
+  if (posterUrl && typeof posterUrl === 'string' && posterUrl.trim() !== '') {
+    const trimmed = posterUrl.trim();
+    return trimmed.startsWith('http://') ? trimmed.replace('http://', 'https://') : trimmed;
+  }
+  if (posterPath && typeof posterPath === 'string' && posterPath.trim() !== '') {
+    const p = posterPath.trim();
+    return `https://image.tmdb.org/t/p/w200${p.startsWith('/') ? p : '/' + p}`;
+  }
+  return null;
+}
+
+function normalizeGenre(genre) {
+  if (!genre || typeof genre !== 'string') return '';
+  return genre
+    .split(/[,;|]+/)
+    .map(s => s.trim().replace(/_/g, ' '))
+    .map(s => {
+      const key = s.toLowerCase();
+      if (key === 'science fiction' || key === 'science_fiction' || key === 'science-fiction') return 'Sci-Fi';
+      if (key === 'drama' || key === 'dramat') return 'Dramat';
+      return s;
+    })
+    .filter(Boolean)
+    .join(', ');
+}
+
+async function getUserIdFromRequest(request) {
+  const authHeader = request.headers.get('Authorization');
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return null;
+  }
+
+  try {
+    const token = authHeader.substring(7);
+    const payload = JSON.parse(atob(token));
+
+    if (payload.exp < Date.now()) {
+      return null;
+    }
+
+    return payload.userId;
+  } catch {
+    return null;
+  }
+}
