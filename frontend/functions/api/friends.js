@@ -124,7 +124,11 @@ async function handleGetFriends(db, userId, url, corsHeaders) {
 
   return new Response(JSON.stringify(friends), {
     status: 200,
-    headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+    headers: {
+      ...corsHeaders,
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store, no-cache, must-revalidate'
+    }
   });
 }
 

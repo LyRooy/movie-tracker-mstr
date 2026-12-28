@@ -10,6 +10,10 @@ class MovieTracker {
         this.currentView = 'grid'; // Śledź aktualny tryb widoku
         this.currentListStatus = 'all'; // Śledź aktualnie wybrany status w Mojej Liście
         this.tokenCheckInterval = null; // Sprawdzacz wygaśnięcia tokenu
+        this.friendRequestsInterval = null;
+        this._friendRequestsLastFetch = 0;
+        this._friendRequestsFetching = false;
+        this._friendRequestsVisibilityBound = false;
         
         // Stan paska rekomendacji "Dla ciebie"
         this._recCount = 0;       // ile kart na tracku
@@ -54,6 +58,7 @@ class MovieTracker {
         this.bindEvents();
         this.loadUserData();
         this.loadFriendRequests();
+        this.startFriendRequestsPolling();
         const askWidget = document.getElementById('ask-ai-widget');
         if (askWidget) askWidget.style.display = 'block';
         await this.generateCalendar();
@@ -1670,10 +1675,41 @@ class MovieTracker {
         }
     }
 
-    async loadFriendRequests() {
+    startFriendRequestsPolling() {
+        this.stopFriendRequestsPolling();
+        this.friendRequestsInterval = setInterval(() => {
+            if (this.authToken && document.visibilityState === 'visible') {
+                this.loadFriendRequests({ silent: true });
+            }
+        }, 30000);
+
+        if (!this._friendRequestsVisibilityBound) {
+            this._friendRequestsVisibilityBound = true;
+            const refreshIfStale = () => {
+                if (!this.authToken || document.visibilityState !== 'visible') return;
+                if (Date.now() - this._friendRequestsLastFetch >= 10000) {
+                    this.loadFriendRequests({ silent: true });
+                }
+            };
+            document.addEventListener('visibilitychange', refreshIfStale);
+            window.addEventListener('focus', refreshIfStale);
+        }
+    }
+
+    stopFriendRequestsPolling() {
+        if (this.friendRequestsInterval) {
+            clearInterval(this.friendRequestsInterval);
+            this.friendRequestsInterval = null;
+        }
+    }
+
+    async loadFriendRequests({ silent = false } = {}) {
+        if (silent && this._friendRequestsFetching) return;
+        this._friendRequestsFetching = true;
         try {
             const response = await fetch('/api/friends?status=pending', {
-                headers: this.getAuthHeaders()
+                headers: this.getAuthHeaders(),
+                cache: 'no-store'
             });
 
             if (!response.ok) {
@@ -1688,8 +1724,12 @@ class MovieTracker {
             this.displayFriendRequests(receivedRequests);
         } catch (error) {
             console.error('Error loading friend requests:', error);
-            this.updatePendingRequestsBadge(0);
-            this.displayFriendRequests([]);
+            if (!silent) {
+                this.displayFriendRequests([]);
+            }
+        } finally {
+            this._friendRequestsFetching = false;
+            this._friendRequestsLastFetch = Date.now();
         }
     }
 
@@ -2845,7 +2885,8 @@ class MovieTracker {
 
 
     async loadMoviesData() {
-        // Załaduj Top filmy przy pierwszym uruchomieniu; nie resetuj listy podczas kolejnych odświeżeń po dodaniu/edycji filmu
+        // Załaduj Top filmy przy pierwszym uruchomieniu; przy odświeżeniu po dodaniu/edycji/usunięciu recenzji
+        // zaktualizuj avg_rating na stronie 0 bez resetowania głębszego scrolla ani list TMDb/IMDb
         const topList = document.getElementById('top-movies-list');
         if (!this._topLoaded || !topList || topList.children.length === 0) {
             this.loadTopMovies(this._topSort || 'avg_rating', 0, false, this._topOrder || 'desc');
@@ -2855,6 +2896,9 @@ class MovieTracker {
                 localStorage.removeItem('_top_avg_rating_desc_p0');
                 localStorage.removeItem('_top_avg_rating_asc_p0');
             } catch {}
+            if (this._topSort === 'avg_rating' && (this._topPage || 0) === 0) {
+                this.loadTopMovies('avg_rating', 0, false, this._topOrder || 'desc');
+            }
         }
 
         try {
@@ -3209,11 +3253,12 @@ class MovieTracker {
         const requestId = (this._topRequestId || 0) + 1;
         this._topRequestId = requestId;
 
-        const CACHE_TTL = sort === 'avg_rating' ? (2 * 60 * 1000) : (15 * 60 * 1000);
+        const useLocalCache = sort !== 'avg_rating';
+        const CACHE_TTL = 15 * 60 * 1000;
         const cacheKey = `_top_${sort}_${order}_p${page}`;
 
-        // Próbuj odczytać z localStorage (pomaga przy zimnym starcie workera)
-        if (!append) {
+        // Próbuj odczytać z localStorage tylko dla globalnych rankingów TMDb/IMDb
+        if (!append && useLocalCache) {
             try {
                 const raw = localStorage.getItem(cacheKey);
                 if (raw) {
@@ -3232,9 +3277,12 @@ class MovieTracker {
 
         if (append) this._topLoadingMore = true;
         try {
-            // Bez nagłówka Authorization - top filmy są globalne (nie per-user),
-            // dzięki temu Cloudflare CDN może cachować odpowiedź na poziomie edge.
-            const res = await fetch(`/api/movies/top?sort=${encodeURIComponent(sort)}&order=${encodeURIComponent(order)}&page=${page}`);
+            const url = `/api/movies/top?sort=${encodeURIComponent(sort)}&order=${encodeURIComponent(order)}&page=${page}`;
+            // Bez nagłówka Authorization dla rankingów TMDb/IMDb (CDN edge cache),
+            // a dla avg_rating bez cache, żeby nowe recenzje i oceny były widoczne od razu.
+            const res = sort === 'avg_rating'
+                ? await fetch(url, { cache: 'no-store' })
+                : await fetch(url);
             if (!res.ok) return;
             const data = await res.json();
             if (requestId !== this._topRequestId) return; // ignoruj przestarzałą odpowiedź
@@ -3244,8 +3292,8 @@ class MovieTracker {
             this._topHasMore = data.hasMore;
             this.renderTopMovies(data.results, append, page);
 
-            // Zapisz stronę 0 do localStorage jako cache
-            if (page === 0) {
+            // Zapisz stronę 0 do localStorage tylko dla rankingów TMDb/IMDb
+            if (page === 0 && useLocalCache) {
                 try {
                     localStorage.setItem(cacheKey, JSON.stringify({ data, ts: Date.now() }));
                 } catch {}
@@ -6465,6 +6513,7 @@ class MovieTracker {
         if (this.tokenCheckInterval) {
             clearInterval(this.tokenCheckInterval);
         }
+        this.stopFriendRequestsPolling();
         const askWidget = document.getElementById('ask-ai-widget');
         if (askWidget) askWidget.style.display = 'none';
         this.updatePendingRequestsBadge(0);

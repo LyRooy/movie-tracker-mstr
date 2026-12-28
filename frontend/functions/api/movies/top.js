@@ -64,9 +64,9 @@ export async function onRequestGet({ request, env }) {
     const hasMore = results.length > limit;
     if (hasMore) results.pop(); // usuń nadmiarowy wiersz użyty tylko do sprawdzenia hasMore
 
-    // Cache-Control: krótszy cache dla ocen użytkowników, dłuższy dla globalnych rankingów TMDb/IMDb
+    // Cache-Control: brak cache dla ocen użytkowników (zawsze aktualne), cache CDN dla globalnych rankingów TMDb/IMDb
     const cacheControl = sort === 'avg_rating'
-        ? 'public, s-maxage=30, stale-while-revalidate=60'
+        ? 'no-store, no-cache, must-revalidate'
         : 'public, s-maxage=300, stale-while-revalidate=600';
 
     return new Response(JSON.stringify({ results, page, hasMore, sort, order }), {
