@@ -36,7 +36,7 @@ class MovieTracker {
         this._onboardingSearchTimer = null;
         this._topSort = 'avg_rating';
         this._topOrder = 'desc';
-        this._myListLimit = 40;
+        this._myListLimit = 42;
         
         // Właściwości kalendarza
         const now = new Date();
@@ -3045,6 +3045,26 @@ class MovieTracker {
         });
     }
 
+    _getMyListGridColumns(listContainer) {
+        if (!listContainer || this.currentView === 'list') return 0;
+        try {
+            const tpl = getComputedStyle(listContainer).gridTemplateColumns || '';
+            const cols = tpl.trim().split(/\s+/).filter(t => /^\d+(\.\d+)?px$/.test(t)).length;
+            if (cols >= 2 && cols <= 12) return cols;
+        } catch (e) { /* ignore */ }
+        return 0;
+    }
+
+    _getMyListPageSize(listContainer) {
+        if (this.currentView === 'list') return 40;
+        const cols = this._getMyListGridColumns(listContainer);
+        if (cols >= 2) {
+            const rowsPerPage = Math.max(4, Math.round(42 / cols));
+            return cols * rowsPerPage;
+        }
+        return 42;
+    }
+
     displayMyList(filterStatus = 'all', { resetLimit = true } = {}) {
         const listContainer = document.getElementById('my-list-content');
         const moreWrap = document.getElementById('my-list-more');
@@ -3053,12 +3073,6 @@ class MovieTracker {
         if (!listContainer) {
             console.error('Lista container not found');
             return;
-        }
-
-        if (resetLimit) {
-            this._myListLimit = 40;
-        } else if (!this._myListLimit || this._myListLimit < 40) {
-            this._myListLimit = 40;
         }
 
         let filteredItems = this.watchedMovies;
@@ -3108,8 +3122,15 @@ class MovieTracker {
             return;
         }
 
-        // Dodaj klasę siatki gdy są elementy
+        // Dodaj klasę siatki gdy są elementy, a następnie dopasuj limit do pełnych rzędów
         listContainer.classList.add('my-list-grid');
+        const pageSize = this._getMyListPageSize(listContainer);
+        const gridCols = this._getMyListGridColumns(listContainer);
+        if (resetLimit || !this._myListLimit || this._myListLimit < pageSize) {
+            this._myListLimit = pageSize;
+        } else if (gridCols >= 2 && this._myListLimit % gridCols !== 0) {
+            this._myListLimit = Math.ceil(this._myListLimit / gridCols) * gridCols;
+        }
 
         const visibleItems = filteredItems.slice(0, this._myListLimit);
         const chunks = [];
@@ -3204,7 +3225,7 @@ class MovieTracker {
             moreBtn.style.display = showMoreBtn ? 'inline-block' : 'none';
             moreBtn.textContent = `Pokaż więcej (${remaining})`;
             moreBtn.onclick = () => {
-                this._myListLimit += 40;
+                this._myListLimit += this._getMyListPageSize(listContainer);
                 this.displayMyList(filterStatus, { resetLimit: false });
             };
         }
