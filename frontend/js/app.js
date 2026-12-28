@@ -30,6 +30,8 @@ class MovieTracker {
         this._onboardingSelected = new Map();
         this._onboardingMoviesCache = new Map();
         this._onboardingSearchTimer = null;
+        this._topSort = 'avg_rating';
+        this._topOrder = 'desc';
         
         // Właściwości kalendarza
         const now = new Date();
@@ -51,6 +53,7 @@ class MovieTracker {
         
         this.bindEvents();
         this.loadUserData();
+        this.loadFriendRequests();
         const askWidget = document.getElementById('ask-ai-widget');
         if (askWidget) askWidget.style.display = 'block';
         await this.generateCalendar();
@@ -1629,6 +1632,44 @@ class MovieTracker {
         }
     }
 
+    updatePendingRequestsBadge(count) {
+        const safeCount = Math.max(0, Number(count) || 0);
+        const label = safeCount > 99 ? '99+' : String(safeCount);
+
+        const pendingCount = document.getElementById('pending-requests-count');
+        if (pendingCount) {
+            pendingCount.textContent = String(safeCount);
+        }
+
+        const navBadge = document.getElementById('nav-friend-requests-badge');
+        if (navBadge) {
+            navBadge.textContent = label;
+            navBadge.style.display = safeCount > 0 ? 'inline-flex' : 'none';
+        }
+
+        const tabBadge = document.getElementById('profile-friends-tab-badge');
+        if (tabBadge) {
+            tabBadge.textContent = label;
+            tabBadge.style.display = safeCount > 0 ? 'inline-flex' : 'none';
+        }
+
+        const navProfileLink = document.getElementById('nav-profile-link');
+        if (navProfileLink) {
+            if (safeCount === 0) {
+                navProfileLink.title = 'Profil';
+            } else {
+                const mod10 = safeCount % 10;
+                const mod100 = safeCount % 100;
+                const noun = safeCount === 1
+                    ? 'oczekujące zaproszenie do znajomych'
+                    : (mod10 >= 2 && mod10 <= 4 && !(mod100 >= 12 && mod100 <= 14))
+                        ? 'oczekujące zaproszenia do znajomych'
+                        : 'oczekujących zaproszeń do znajomych';
+                navProfileLink.title = `Profil (${safeCount} ${noun})`;
+            }
+        }
+    }
+
     async loadFriendRequests() {
         try {
             const response = await fetch('/api/friends?status=pending', {
@@ -1643,15 +1684,11 @@ class MovieTracker {
             // Filtruj tylko zaproszenia otrzymane (nie wysłane)
             const receivedRequests = requests.filter(r => r.request_direction === 'received');
             
-            // Zaktualizuj licznik
-            const pendingCount = document.getElementById('pending-requests-count');
-            if (pendingCount) {
-                pendingCount.textContent = receivedRequests.length;
-            }
-            
+            this.updatePendingRequestsBadge(receivedRequests.length);
             this.displayFriendRequests(receivedRequests);
         } catch (error) {
             console.error('Error loading friend requests:', error);
+            this.updatePendingRequestsBadge(0);
             this.displayFriendRequests([]);
         }
     }
@@ -2561,8 +2598,8 @@ class MovieTracker {
                 const movieId = Number(rowEl.dataset.movieId);
                 const friendItem = state.items.find(m => Number(m.id) === movieId);
                 if (!friendItem) return;
-                const ownList = Array.isArray(this.movies) ? this.movies : [];
-                const ownMovie = ownList.find(m => Number(m.id) === movieId);
+                const ownList = Array.isArray(this.watchedMovies) ? this.watchedMovies : [];
+                const ownMovie = ownList.find(m => Number(m.id) === movieId || Number(m.movie_id) === movieId);
                 this.openMovieModal(ownMovie || friendItem, false);
             };
             rowEl.addEventListener('click', openItem);
@@ -2811,10 +2848,12 @@ class MovieTracker {
         // Załaduj Top filmy przy pierwszym uruchomieniu; nie resetuj listy podczas kolejnych odświeżeń po dodaniu/edycji filmu
         const topList = document.getElementById('top-movies-list');
         if (!this._topLoaded || !topList || topList.children.length === 0) {
-            this.loadTopMovies(this._topSort || 'popularity', 0, false);
+            this.loadTopMovies(this._topSort || 'avg_rating', 0, false, this._topOrder || 'desc');
         } else {
             try {
                 localStorage.removeItem('_top_avg_rating_p0');
+                localStorage.removeItem('_top_avg_rating_desc_p0');
+                localStorage.removeItem('_top_avg_rating_asc_p0');
             } catch {}
         }
 
@@ -3144,11 +3183,34 @@ class MovieTracker {
     }
 
     // ============= TOP MOVIES W DASHBOARDZIE =============
-    async loadTopMovies(sort, page, append) {
+    updateTopSortOrderButton() {
+        const orderBtn = document.getElementById('top-sort-order-btn');
+        if (!orderBtn) return;
+
+        const isAsc = this._topOrder === 'asc';
+        orderBtn.dataset.order = isAsc ? 'asc' : 'desc';
+        orderBtn.classList.toggle('is-asc', isAsc);
+        orderBtn.setAttribute('aria-label', isAsc ? 'Sortowanie rosnąco' : 'Sortowanie malejąco');
+        orderBtn.innerHTML = isAsc
+            ? '<i class="fas fa-sort-amount-up"></i><span>Rosnąco</span>'
+            : '<i class="fas fa-sort-amount-down"></i><span>Malejąco</span>';
+        orderBtn.onclick = () => {
+            const nextOrder = this._topOrder === 'asc' ? 'desc' : 'asc';
+            this.loadTopMovies(this._topSort || 'avg_rating', 0, false, nextOrder);
+        };
+    }
+
+    async loadTopMovies(sort, page, append, order) {
         if (append && this._topLoadingMore) return;
 
-        const CACHE_TTL = 15 * 60 * 1000; // 15 minut
-        const cacheKey = `_top_${sort}_p${page}`;
+        sort = ['avg_rating', 'popularity', 'imdb_rating'].includes(sort) ? sort : (this._topSort || 'avg_rating');
+        order = (order || this._topOrder || 'desc') === 'asc' ? 'asc' : 'desc';
+
+        const requestId = (this._topRequestId || 0) + 1;
+        this._topRequestId = requestId;
+
+        const CACHE_TTL = sort === 'avg_rating' ? (2 * 60 * 1000) : (15 * 60 * 1000);
+        const cacheKey = `_top_${sort}_${order}_p${page}`;
 
         // Próbuj odczytać z localStorage (pomaga przy zimnym starcie workera)
         if (!append) {
@@ -3158,6 +3220,7 @@ class MovieTracker {
                     const { data, ts } = JSON.parse(raw);
                     if (Date.now() - ts < CACHE_TTL) {
                         this._topSort = sort;
+                        this._topOrder = order;
                         this._topPage = page;
                         this._topHasMore = data.hasMore;
                         this.renderTopMovies(data.results, false, page);
@@ -3171,10 +3234,12 @@ class MovieTracker {
         try {
             // Bez nagłówka Authorization - top filmy są globalne (nie per-user),
             // dzięki temu Cloudflare CDN może cachować odpowiedź na poziomie edge.
-            const res = await fetch(`/api/movies/top?sort=${sort}&page=${page}`);
+            const res = await fetch(`/api/movies/top?sort=${encodeURIComponent(sort)}&order=${encodeURIComponent(order)}&page=${page}`);
             if (!res.ok) return;
             const data = await res.json();
+            if (requestId !== this._topRequestId) return; // ignoruj przestarzałą odpowiedź
             this._topSort = sort;
+            this._topOrder = order;
             this._topPage = page;
             this._topHasMore = data.hasMore;
             this.renderTopMovies(data.results, append, page);
@@ -3201,8 +3266,13 @@ class MovieTracker {
         this._topLoaded = true;
         if (!append) container.innerHTML = '';
 
+        const list = Array.isArray(movies) ? movies : [];
+        if (!append && list.length === 0) {
+            container.innerHTML = '<p class="top-movies-empty">Brak filmów do wyświetlenia w tej kategorii.</p>';
+        }
+
         const offset = page * 40;
-        movies.forEach((m, i) => {
+        list.forEach((m, i) => {
             const rank = offset + i + 1;
             const poster = m.poster_path
                 ? `https://image.tmdb.org/t/p/w200${m.poster_path}`
@@ -3247,7 +3317,7 @@ class MovieTracker {
         if (moreWrap) moreWrap.style.display = (showMoreBtn || showTopBtn) ? 'flex' : 'none';
         if (moreBtn) {
             moreBtn.style.display = showMoreBtn ? 'inline-block' : 'none';
-            moreBtn.onclick = () => this.loadTopMovies(this._topSort, this._topPage + 1, true);
+            moreBtn.onclick = () => this.loadTopMovies(this._topSort, this._topPage + 1, true, this._topOrder);
         }
         if (scrollTopBtn) {
             scrollTopBtn.style.display = showTopBtn ? 'inline-flex' : 'none';
@@ -3259,9 +3329,10 @@ class MovieTracker {
             document.querySelectorAll('.top-sort-btn').forEach(btn => {
                 btn.classList.toggle('active', btn.dataset.sort === this._topSort);
                 btn.onclick = () => {
-                    this.loadTopMovies(btn.dataset.sort, 0, false);
+                    this.loadTopMovies(btn.dataset.sort, 0, false, this._topOrder);
                 };
             });
+            this.updateTopSortOrderButton();
         }
     }
 
@@ -6396,6 +6467,7 @@ class MovieTracker {
         }
         const askWidget = document.getElementById('ask-ai-widget');
         if (askWidget) askWidget.style.display = 'none';
+        this.updatePendingRequestsBadge(0);
         
         // Pokaż powiadomienie o wylogowaniu
         this.showNotification('Wylogowano pomyślnie. Do zobaczenia!', 'success');

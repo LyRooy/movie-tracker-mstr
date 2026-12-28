@@ -320,12 +320,48 @@ body {
     color: var(--secondary-color);
 }
 
+.nav-avatar-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+}
+
 .nav-avatar-img {
     width: 32px;
     height: 32px;
     border-radius: 50%;
     object-fit: cover;
     border: 2px solid var(--secondary-color);
+}
+
+.nav-notif-badge {
+    position: absolute;
+    top: -4px;
+    right: -6px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background-color: var(--accent-color, #e74c3c);
+    color: #fff;
+    font-size: 0.68rem;
+    font-weight: 700;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid var(--surface-color);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+    pointer-events: none;
+}
+
+.nav-notif-badge.inline-notif-badge {
+    position: static;
+    margin-left: 0.4rem;
+    border: none;
+    box-shadow: none;
+    vertical-align: middle;
 }
 
 .nav-username-text {
@@ -441,8 +477,16 @@ body {
     margin: 0;
 }
 
+.top-movies-controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
 .top-sort-tabs {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.4rem;
 }
 
@@ -462,6 +506,40 @@ body {
     background: var(--secondary-color);
     color: #fff;
     border-color: var(--secondary-color);
+}
+
+.top-sort-order-btn {
+    background: var(--surface-color);
+    border: 1px solid var(--border-color);
+    color: var(--text-color);
+    padding: 0.35rem 0.85rem;
+    border-radius: 20px;
+    cursor: pointer;
+    font-size: 0.85rem;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    transition: var(--transition);
+}
+
+.top-sort-order-btn:hover {
+    border-color: var(--secondary-color);
+    color: var(--secondary-color);
+}
+
+.top-sort-order-btn.is-asc {
+    background: rgba(52, 152, 219, 0.14);
+    border-color: var(--secondary-color);
+    color: var(--secondary-color);
+}
+
+.top-movies-empty {
+    grid-column: 1 / -1;
+    text-align: center;
+    color: var(--text-secondary);
+    padding: 1.5rem 0;
+    margin: 0;
 }
 
 .top-movies-grid {
