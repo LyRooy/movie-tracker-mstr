@@ -72,7 +72,9 @@ async function handleGet(db, request, url, corsHeaders) {
       COALESCE(m.total_episodes, 1) as total_episodes,
       COALESCE(r.rating, 0) as rating,
       r.content as review,
+      w.id as watched_id,
       w.watched_date as watchedDate,
+      MAX(COALESCE(w.created_at, ''), COALESCE(r.updated_at, ''), COALESCE(r.created_at, ''), COALESCE(w.watched_date, '')) as last_activity_at,
       COALESCE(w.status, 'watched') as status
     FROM movies m
     LEFT JOIN reviews r ON m.id = r.movie_id AND r.user_id = ?
@@ -98,7 +100,7 @@ async function handleGet(db, request, url, corsHeaders) {
     query += ' AND ' + additionalWhere.join(' AND ');
   }
 
-  query += ' ORDER BY COALESCE(w.watched_date, m.created_at) DESC';
+  query += ' ORDER BY last_activity_at DESC, COALESCE(w.id, 0) DESC, COALESCE(r.id, 0) DESC';
 
     function normalizePosterUrl(url) {
       if (!url) return null;
@@ -189,7 +191,9 @@ async function handleGet(db, request, url, corsHeaders) {
             genre: normalizeGenre(row.genre) || 'Unknown',
             rating: row.rating || 0,
             status: row.status || 'watched',
+            watchedId: row.watched_id || 0,
             watchedDate: row.watchedDate || null,
+            lastActivityAt: row.last_activity_at || row.watchedDate || null,
             description: row.description || '',
             // Udostępnij plakat w różnych formatach kluczy
             poster_url: normalizePosterUrl(row.poster_url || row.poster) || null,
@@ -219,7 +223,9 @@ async function handleGet(db, request, url, corsHeaders) {
           genre: normalizeGenre(row.genre) || 'Unknown',
           rating: row.rating || 0,
           status: row.status || 'watched',
+          watchedId: row.watched_id || 0,
           watchedDate: row.watchedDate || null,
+          lastActivityAt: row.last_activity_at || row.watchedDate || null,
           poster_url: null,
           poster: `https://placehold.co/200x300/4CAF50/white/png?text=${encodeURIComponent(row.title || 'Movie')}`,
           duration: null,
@@ -229,7 +235,11 @@ async function handleGet(db, request, url, corsHeaders) {
     }));
     
     return new Response(JSON.stringify(transformedResults), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+      headers: {
+        ...corsHeaders,
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store, no-cache, must-revalidate'
+      }
     });
   } catch (error) {
     console.error('Error in handleGet:', error);
@@ -311,7 +321,7 @@ async function handlePost(db, request, corsHeaders) {
       // Zaktualizuj status, jeśli już istnieje
       await db.prepare(`
         UPDATE watched 
-        SET status = ?, watched_date = ?
+        SET status = ?, watched_date = ?, created_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
         WHERE user_id = ? AND movie_id = ?
       `).bind(watchedStatus, data.watchedDate || new Date().toISOString().split('T')[0], userId, movieId).run();
     }

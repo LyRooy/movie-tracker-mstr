@@ -161,7 +161,11 @@ async function handleGetMovie(db, userId, movieId, corsHeaders) {
 
   return new Response(JSON.stringify(transformedMovie), {
     status: 200,
-    headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+    headers: {
+      ...corsHeaders,
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store, no-cache, must-revalidate'
+    }
   });
 }
 
@@ -205,7 +209,7 @@ async function handleUpdateMovie(db, userId, request, movieId, corsHeaders) {
         // Zaktualizuj istniejący rekord nowym statusem
         await db.prepare(`
           UPDATE watched 
-          SET watched_date = ?, status = ?
+          SET watched_date = ?, status = ?, created_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
           WHERE user_id = ? AND movie_id = ?
         `).bind(watchedDate, data.status, userId, movieId).run();
       } else {
@@ -240,7 +244,7 @@ async function handleUpdateMovie(db, userId, request, movieId, corsHeaders) {
         // Zaktualizuj istniejącą recenzję
         await db.prepare(`
           UPDATE reviews 
-          SET content = ?, rating = ?, updated_at = datetime('now')
+          SET content = ?, rating = ?, updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
           WHERE user_id = ? AND movie_id = ?
         `).bind(content, data.rating, userId, movieId).run();
       } else {

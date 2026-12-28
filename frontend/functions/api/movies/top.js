@@ -16,7 +16,8 @@ export async function onRequestGet({ request, env }) {
     const order = rawOrder === 'asc' ? 'asc' : 'desc';
     const dir = order === 'asc' ? 'ASC' : 'DESC';
     const page  = Math.max(0, parseInt(url.searchParams.get('page') || '0', 10));
-    const limit = 40;
+    const rawLimit = parseInt(url.searchParams.get('limit') || '40', 10);
+    const limit = Number.isFinite(rawLimit) ? Math.min(400, Math.max(1, rawLimit)) : 40;
     const offset = page * limit;
 
     let results;

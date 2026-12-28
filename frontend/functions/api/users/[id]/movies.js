@@ -81,7 +81,9 @@ export async function onRequest(context) {
         m.duration,
         m.vote_average,
         COALESCE(w.status, 'watched') AS status,
+        w.id AS watched_id,
         w.watched_date,
+        MAX(COALESCE(w.created_at, ''), COALESCE(r.updated_at, ''), COALESCE(r.created_at, ''), COALESCE(w.watched_date, '')) AS last_activity_at,
         r.rating,
         r.content AS review,
         r.created_at AS review_created_at
@@ -89,7 +91,7 @@ export async function onRequest(context) {
       LEFT JOIN watched w ON w.movie_id = m.id AND w.user_id = ?
       LEFT JOIN reviews r ON r.movie_id = m.id AND r.user_id = ?
       WHERE (w.id IS NOT NULL OR r.id IS NOT NULL)
-      ORDER BY COALESCE(w.watched_date, r.created_at, m.created_at) DESC
+      ORDER BY last_activity_at DESC, COALESCE(w.id, 0) DESC, COALESCE(r.id, 0) DESC
     `).bind(targetUserId, targetUserId).all();
 
     const rows = result?.results || [];
@@ -124,7 +126,9 @@ export async function onRequest(context) {
         duration: row.duration || null,
         vote_average: row.vote_average ?? null,
         status,
+        watched_id: row.watched_id || 0,
         watched_date: row.watched_date || row.review_created_at || null,
+        last_activity_at: row.last_activity_at || row.watched_date || row.review_created_at || null,
         rating: row.rating ? Number(row.rating) : 0,
         review: row.review || '',
         review_created_at: row.review_created_at || null,

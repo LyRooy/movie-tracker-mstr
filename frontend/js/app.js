@@ -719,7 +719,11 @@ class MovieTracker {
         }
 
         // Ładuj dane specyficzne dla sekcji
-        if (sectionName === 'statistics') {
+        if (sectionName === 'dashboard') {
+            if (this._topLoaded && this._topSort === 'avg_rating') {
+                this.refreshTopAvgRating({ preserveScroll: true });
+            }
+        } else if (sectionName === 'statistics') {
             this.loadCharts();
         } else if (sectionName === 'my-list') {
             this.displayMyList(this.currentListStatus);
@@ -1689,6 +1693,9 @@ class MovieTracker {
                 if (!this.authToken || document.visibilityState !== 'visible') return;
                 if (Date.now() - this._friendRequestsLastFetch >= 10000) {
                     this.loadFriendRequests({ silent: true });
+                    if (this.currentSection === 'dashboard' && this._topLoaded && this._topSort === 'avg_rating') {
+                        this.refreshTopAvgRating({ preserveScroll: true });
+                    }
                 }
             };
             document.addEventListener('visibilitychange', refreshIfStale);
@@ -2570,7 +2577,7 @@ class MovieTracker {
         } else if (state.sort === 'title_asc') {
             filtered.sort((a, b) => String(a.title || '').localeCompare(String(b.title || ''), 'pl'));
         } else {
-            filtered.sort((a, b) => String(b.watched_date || '').localeCompare(String(a.watched_date || '')));
+            filtered.sort((a, b) => (this._getActivityTimestamp(b) - this._getActivityTimestamp(a)) || ((b.watched_id || 0) - (a.watched_id || 0)));
         }
 
         const visible = filtered.slice(0, state.limit);
@@ -2886,7 +2893,7 @@ class MovieTracker {
 
     async loadMoviesData() {
         // Załaduj Top filmy przy pierwszym uruchomieniu; przy odświeżeniu po dodaniu/edycji/usunięciu recenzji
-        // zaktualizuj avg_rating na stronie 0 bez resetowania głębszego scrolla ani list TMDb/IMDb
+        // odśwież avg_rating w miejscu (z zachowaniem liczby wczytanych stron i pozycji scrolla)
         const topList = document.getElementById('top-movies-list');
         if (!this._topLoaded || !topList || topList.children.length === 0) {
             this.loadTopMovies(this._topSort || 'avg_rating', 0, false, this._topOrder || 'desc');
@@ -2896,15 +2903,16 @@ class MovieTracker {
                 localStorage.removeItem('_top_avg_rating_desc_p0');
                 localStorage.removeItem('_top_avg_rating_asc_p0');
             } catch {}
-            if (this._topSort === 'avg_rating' && (this._topPage || 0) === 0) {
-                this.loadTopMovies('avg_rating', 0, false, this._topOrder || 'desc');
+            if (this._topSort === 'avg_rating') {
+                await this.refreshTopAvgRating({ preserveScroll: true });
             }
         }
 
         try {
             // Załaduj WSZYSTKIE filmy (obejrzane, oglądane, planowane, porzucone)
             const response = await fetch('/api/movies?status=all', {
-                headers: this.getAuthHeaders()
+                headers: this.getAuthHeaders(),
+                cache: 'no-store'
             });
             if (response.ok) {
                 this.watchedMovies = await response.json();
@@ -2972,6 +2980,8 @@ class MovieTracker {
                         poster_url: poster,  // Zapisz jako poster_url w razie potrzeby
                         description: item.description || '',
                         release_date: item.release_date || null,
+                        watchedId: Number(item.watchedId) || 0,
+                        lastActivityAt: item.lastActivityAt || item.watchedDate || null,
                         avgEpisodeLength: avgEp ? Number(avgEp) : null,
                         totalEpisodes: totalEpisodes ? Number(totalEpisodes) : (item.totalEpisodes ? Number(item.totalEpisodes) : null),
                         totalSeasons: totalSeasons ? Number(totalSeasons) : (item.totalSeasons ? Number(item.totalSeasons) : null),
@@ -3195,16 +3205,32 @@ class MovieTracker {
         }
     }
 
+    _getActivityTimestamp(item) {
+        const raw = item?.lastActivityAt || item?.last_activity_at || item?.watchedDate || item?.watched_date || '';
+        if (!raw) return 0;
+        const str = String(raw).trim();
+        if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(str)) {
+            const ms = Date.parse(str.replace(' ', 'T') + 'Z');
+            return Number.isNaN(ms) ? 0 : ms;
+        }
+        if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+            const ms = Date.parse(str + 'T00:00:00Z');
+            return Number.isNaN(ms) ? 0 : ms;
+        }
+        const ms = Date.parse(str);
+        return Number.isNaN(ms) ? 0 : ms;
+    }
+
     sortItems(items, sortValue) {
         // Sortuj elementy na podstawie wybranej opcji sortowania
         const sortedItems = [...items]; // Kopia tablicy, żeby nie modyfikować oryginału
         
         switch (sortValue) {
             case 'date-desc': // Najnowsze
-                sortedItems.sort((a, b) => new Date(b.watchedDate) - new Date(a.watchedDate));
+                sortedItems.sort((a, b) => (this._getActivityTimestamp(b) - this._getActivityTimestamp(a)) || ((b.watchedId || 0) - (a.watchedId || 0)));
                 break;
             case 'date-asc': // Najstarsze
-                sortedItems.sort((a, b) => new Date(a.watchedDate) - new Date(b.watchedDate));
+                sortedItems.sort((a, b) => (this._getActivityTimestamp(a) - this._getActivityTimestamp(b)) || ((a.watchedId || 0) - (b.watchedId || 0)));
                 break;
             case 'title-asc': // Tytuł A-Z
                 sortedItems.sort((a, b) => (a.title || '').localeCompare(b.title || '', 'pl'));
@@ -3219,8 +3245,8 @@ class MovieTracker {
                 sortedItems.sort((a, b) => (a.rating || 0) - (b.rating || 0));
                 break;
             default:
-                // Domyślnie sortuj po dacie (najnowsze)
-                sortedItems.sort((a, b) => new Date(b.watchedDate) - new Date(a.watchedDate));
+                // Domyślnie sortuj po dacie ostatniej aktywności (najnowsze)
+                sortedItems.sort((a, b) => (this._getActivityTimestamp(b) - this._getActivityTimestamp(a)) || ((b.watchedId || 0) - (a.watchedId || 0)));
         }
         
         return sortedItems;
@@ -3244,8 +3270,20 @@ class MovieTracker {
         };
     }
 
-    async loadTopMovies(sort, page, append, order) {
+    refreshTopAvgRating({ preserveScroll = true } = {}) {
+        if (!this._topLoaded || this._topSort !== 'avg_rating') return Promise.resolve();
+        const loadedPages = Math.max(1, (this._topPage || 0) + 1);
+        const targetLimit = Math.min(400, loadedPages * 40);
+        return this.loadTopMovies('avg_rating', 0, false, this._topOrder || 'desc', {
+            limit: targetLimit,
+            preserveScroll
+        });
+    }
+
+    async loadTopMovies(sort, page, append, order, options = {}) {
         if (append && this._topLoadingMore) return;
+
+        const { limit = 40, preserveScroll = false } = options || {};
 
         sort = ['avg_rating', 'popularity', 'imdb_rating'].includes(sort) ? sort : (this._topSort || 'avg_rating');
         order = (order || this._topOrder || 'desc') === 'asc' ? 'asc' : 'desc';
@@ -3277,20 +3315,31 @@ class MovieTracker {
 
         if (append) this._topLoadingMore = true;
         try {
-            const url = `/api/movies/top?sort=${encodeURIComponent(sort)}&order=${encodeURIComponent(order)}&page=${page}`;
+            const params = new URLSearchParams({
+                sort,
+                order,
+                page: String(page)
+            });
+            if (limit !== 40) params.set('limit', String(limit));
+            if (sort === 'avg_rating') params.set('_t', String(Date.now()));
+            const url = `/api/movies/top?${params.toString()}`;
             // Bez nagłówka Authorization dla rankingów TMDb/IMDb (CDN edge cache),
-            // a dla avg_rating bez cache, żeby nowe recenzje i oceny były widoczne od razu.
+            // a dla avg_rating bez cache (+ _t cache buster), żeby zmiany ocen i recenzji były widoczne od razu.
             const res = sort === 'avg_rating'
                 ? await fetch(url, { cache: 'no-store' })
                 : await fetch(url);
             if (!res.ok) return;
             const data = await res.json();
             if (requestId !== this._topRequestId) return; // ignoruj przestarzałą odpowiedź
+            const savedScrollY = preserveScroll ? (window.scrollY || window.pageYOffset || 0) : null;
             this._topSort = sort;
             this._topOrder = order;
-            this._topPage = page;
+            this._topPage = (!append && limit > 40) ? Math.max(0, Math.ceil(limit / 40) - 1) : page;
             this._topHasMore = data.hasMore;
             this.renderTopMovies(data.results, append, page);
+            if (savedScrollY !== null) {
+                window.scrollTo(0, savedScrollY);
+            }
 
             // Zapisz stronę 0 do localStorage tylko dla rankingów TMDb/IMDb
             if (page === 0 && useLocalCache) {
@@ -3979,8 +4028,8 @@ class MovieTracker {
         const recentList = document.getElementById('recent-list');
         recentList.innerHTML = '';
 
-        const recentItems = this.watchedMovies
-            .sort((a, b) => new Date(b.watchedDate) - new Date(a.watchedDate))
+        const recentItems = [...this.watchedMovies]
+            .sort((a, b) => (this._getActivityTimestamp(b) - this._getActivityTimestamp(a)) || ((b.watchedId || 0) - (a.watchedId || 0)))
             .slice(0, 5);
 
         recentItems.forEach(item => {
@@ -4329,7 +4378,7 @@ class MovieTracker {
                 let id = movie.id;
                 if (typeof id === 'string' && id.startsWith('db_')) id = id.replace(/^db_/, '');
                 if (id) {
-                    const res = await fetch(`/api/movies/${id}`, { headers: this.getAuthHeaders() });
+                    const res = await fetch(`/api/movies/${id}`, { headers: this.getAuthHeaders(), cache: 'no-store' });
                     if (res.ok) {
                         const full = await res.json();
                         // Scal dane filmu
@@ -8081,6 +8130,7 @@ class MovieTracker {
             if (response.ok) {
                 this.showNotification('Recenzja usunięta', 'success');
                 await this.loadAdminReviews();
+                await this.loadMoviesData();
             } else {
                 const error = await response.json();
                 this.showNotification(error.error || 'Błąd podczas usuwania recenzji', 'error');
@@ -8122,6 +8172,9 @@ class MovieTracker {
 
         this.showNotification(`Usunięto: ${successCount}, Błędy: ${errorCount}`, successCount > 0 ? 'success' : 'error');
         await this.loadAdminReviews();
+        if (successCount > 0) {
+            await this.loadMoviesData();
+        }
         document.getElementById('select-all-reviews').checked = false;
         this.updateBulkDeleteButton('reviews');
     }

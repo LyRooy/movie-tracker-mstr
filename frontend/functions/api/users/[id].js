@@ -87,12 +87,13 @@ export async function onRequest(context) {
         m.genre,
         m.media_type,
         w.watched_date,
+        MAX(COALESCE(w.created_at, ''), COALESCE(r.updated_at, ''), COALESCE(r.created_at, ''), COALESCE(w.watched_date, '')) AS last_activity_at,
         r.rating
       FROM watched w
       JOIN movies m ON w.movie_id = m.id
       LEFT JOIN reviews r ON r.user_id = w.user_id AND r.movie_id = w.movie_id
       WHERE w.user_id = ? AND w.status = 'watched'
-      ORDER BY w.watched_date DESC
+      ORDER BY last_activity_at DESC, w.id DESC
       LIMIT 5
     `).bind(targetUserId).all();
 
