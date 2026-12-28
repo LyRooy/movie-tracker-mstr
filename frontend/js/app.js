@@ -36,6 +36,7 @@ class MovieTracker {
         this._onboardingSearchTimer = null;
         this._topSort = 'avg_rating';
         this._topOrder = 'desc';
+        this._myListLimit = 40;
         
         // Właściwości kalendarza
         const now = new Date();
@@ -1495,23 +1496,32 @@ class MovieTracker {
     // Zwraca poprawny URL plakatu z obiektu (PRIORYTET: `poster_url` z bazy).
     // Jeśli brak, generuje placeholder używając placehold.co (z tytułem filmu).
     // Zapisuje znormalizowany URL do `item.poster` dla wygody frontendu.
-    getPosterUrl(item) {
+    getPosterUrl(item, { size = 'w200' } = {}) {
         if (!item) return 'https://placehold.co/200x300/cccccc/666666/png?text=Brak';
 
-        // Preferuj poster_url z bazy danych
+        // Preferuj poster_url z bazy danych, z fallbackiem do poster_path z TMDB
         let poster = item.poster_url || item.posterUrl || item.poster || null;
-        
+        if (!poster && item.poster_path && typeof item.poster_path === 'string' && item.poster_path.trim() !== '') {
+            const p = item.poster_path.trim();
+            poster = `https://image.tmdb.org/t/p/${size}${p.startsWith('/') ? p : '/' + p}`;
+        }
+
         // Normalizuj na https
         if (poster && poster.startsWith('http://')) {
             poster = poster.replace('http://', 'https://');
         }
-        
+
+        // Skaluj rozmiar plakatów TMDB (np. w500 -> w200 na siatkach dla mniejszego RAM)
+        if (poster && /^https:\/\/image\.tmdb\.org\/t\/p\/(w\d+|original)\//.test(poster)) {
+            poster = poster.replace(/^https:\/\/image\.tmdb\.org\/t\/p\/(w\d+|original)\//, `https://image.tmdb.org/t/p/${size}/`);
+        }
+
         // Jeśli brak postera, użyj placeholder
         if (!poster) {
             const title = item.title || item.name || 'Movie';
             poster = `https://placehold.co/200x300/cccccc/666666/png?text=${encodeURIComponent(title)}`;
         }
-        
+
         return poster;
     }
 
@@ -1616,7 +1626,7 @@ class MovieTracker {
             const safeNick = this.escapeHtml(friend.nickname || '');
             return `
             <div class="friend-card">
-                <img src="${friend.avatar_url || '/images/default-avatar.png'}" alt="${safeNick}">
+                <img src="${friend.avatar_url || '/images/default-avatar.png'}" alt="${safeNick}" loading="lazy" decoding="async">
                 <div class="friend-info">
                     <h4 title="${safeNick}">${safeNick}</h4>
                     <p>${friend.total_movies || 0} filmów&nbsp;&bull;&nbsp;${friend.total_series || 0}&nbsp;seriali</p>
@@ -1755,7 +1765,7 @@ class MovieTracker {
 
         container.innerHTML = requests.map(request => `
             <div class="friend-request-item">
-                <img src="${request.avatar_url || '/images/default-avatar.png'}" alt="${request.nickname}">
+                <img src="${request.avatar_url || '/images/default-avatar.png'}" alt="${request.nickname}" loading="lazy" decoding="async">
                 <div class="request-info">
                     <h4>${request.nickname}</h4>
                     <p>Wysłano ${this.formatDate(request.requested_at)}</p>
@@ -1871,7 +1881,7 @@ class MovieTracker {
             const normalized = { ...user, id, avatar_url: avatar, nickname };
             return `
                 <div class="user-search-item" data-user-id="${id}">
-                <img src="${avatar}" alt="${nickname}" class="user-search-avatar">
+                <img src="${avatar}" alt="${nickname}" class="user-search-avatar" loading="lazy" decoding="async">
                 <div class="user-search-info">
                         <div class="user-search-name">${nickname}</div>
                         <div class="user-search-description">${description}</div>
@@ -2206,7 +2216,7 @@ class MovieTracker {
                 const stars = item.rating ? '★'.repeat(item.rating) + '☆'.repeat(5 - item.rating) : 'Brak oceny';
                 return `
                     <div class="activity-item">
-                        <img src="${poster}" alt="${safeTitle}">
+                        <img src="${poster}" alt="${safeTitle}" loading="lazy" decoding="async">
                         <div class="activity-info">
                             <h4>${safeTitle}</h4>
                             <p>Obejrzano: ${this.formatDate(item.watched_date)}</p>
@@ -2617,7 +2627,7 @@ class MovieTracker {
 
             return `
                 <div class="fpm-movie-row" role="button" tabindex="0" data-movie-id="${item.id}">
-                    <img src="${poster}" alt="${safeTitle}" loading="lazy">
+                    <img src="${poster}" alt="${safeTitle}" loading="lazy" decoding="async">
                     <div class="fpm-movie-info">
                         <div class="fpm-movie-title">${safeTitle}${year}</div>
                         <div class="fpm-movie-meta">
@@ -2999,7 +3009,7 @@ class MovieTracker {
         
         this.updateStats();
         this.displayRecentActivity();
-        this.displayMyList(this.currentListStatus);
+        this.displayMyList(this.currentListStatus, { resetLimit: false });
         this.loadRecommendations();
         // Wypełnij filtry gatunków na podstawie załadowanych filmów
         try { this.populateGenreFilterFromList(this.watchedMovies); } catch (e) { /* ignore */ }
@@ -3035,11 +3045,20 @@ class MovieTracker {
         });
     }
 
-    displayMyList(filterStatus = 'all') {
+    displayMyList(filterStatus = 'all', { resetLimit = true } = {}) {
         const listContainer = document.getElementById('my-list-content');
+        const moreWrap = document.getElementById('my-list-more');
+        const moreBtn = document.getElementById('my-list-load-more');
+        const scrollTopBtn = document.getElementById('my-list-scroll-top');
         if (!listContainer) {
             console.error('Lista container not found');
             return;
+        }
+
+        if (resetLimit) {
+            this._myListLimit = 40;
+        } else if (!this._myListLimit || this._myListLimit < 40) {
+            this._myListLimit = 40;
         }
 
         let filteredItems = this.watchedMovies;
@@ -3074,8 +3093,6 @@ class MovieTracker {
             filteredItems = this.sortItems(filteredItems, sortValue);
         }
 
-        listContainer.innerHTML = '';
-
         if (filteredItems.length === 0) {
             // Usuń klasę siatki dla pustego stanu
             listContainer.classList.remove('my-list-grid');
@@ -3086,23 +3103,22 @@ class MovieTracker {
                     <p>Nie masz jeszcze żadnych filmów lub seriali w tej kategorii.</p>
                 </div>
             `;
+            if (moreWrap) moreWrap.style.display = 'none';
+            this.updateListStats(0);
             return;
         }
 
         // Dodaj klasę siatki gdy są elementy
         listContainer.classList.add('my-list-grid');
 
-        filteredItems.forEach(item => {
+        const visibleItems = filteredItems.slice(0, this._myListLimit);
+        const chunks = [];
+
+        visibleItems.forEach(item => {
             const statusBadge = this.getStatusBadge(item.status || 'watched');
             const stars = '★'.repeat(item.rating) + '☆'.repeat(5 - item.rating);
-            // Użyj poster_url z bazy danych
-            let poster = item.poster_url || item.poster || item.posterUrl || null;
-            if (poster && poster.startsWith('http://')) {
-                poster = poster.replace('http://', 'https://');
-            }
-            if (!poster) {
-                poster = `https://placehold.co/200x300/cccccc/666666/png?text=${encodeURIComponent(item.title || 'Movie')}`;
-            }
+            const poster = this.getPosterUrl(item);
+            const safeTitle = this.escapeHtml(item.title || '');
 
             // Wyodrębnij rok z pola release_date lub year
             let displayYear = '';
@@ -3133,14 +3149,6 @@ class MovieTracker {
                 ? (item.duration ? `${item.duration} min` : 'Film')
                 : `${seasons ? seasons + ' sez.' : 'Serial'} • ${episodes ? episodes + ' odc.' : ''}${avg ? ' • śr. ' + avg + ' min' : ''}`;
 
-            // Debugowanie brakujących danych
-            if (item.type === 'movie' && !item.duration) {
-                console.debug('Movie missing duration:', item.id, item.title);
-            }
-            if (!displayYear) {
-                console.debug('Movie missing year:', item.id, item.title, item.release_date);
-            }
-
             // Informacje o postępie dla seriali
             const progressInfo = item.type === 'series'
                 ? `<p class="series-progress">
@@ -3153,16 +3161,17 @@ class MovieTracker {
                 : '';
 
             const viewClass = this.currentView === 'list' ? 'list-item-list' : 'list-item-grid';
-            const cardGenres = this.parseGenres(item.genre).join(', ');
-            const listItemHtml = `
+            const cardGenres = this.escapeHtml(this.parseGenres(item.genre).join(', '));
+            const safeDesc = item.description ? this.escapeHtml(this.shorten(item.description, 160)) : '';
+            chunks.push(`
                 <div class="list-item ${viewClass}" data-status="${item.status || 'watched'}" data-id="${item.id}" data-type="${item.type}">
                     ${statusBadge}
-                    <img src="${poster}" alt="${item.title}" class="list-item-poster">
+                    <img src="${poster}" alt="${safeTitle}" class="list-item-poster" loading="lazy" decoding="async">
                     ${this.currentView === 'list' ? `
                     <div class="list-item-info">
-                        <h3>${item.title}</h3>
+                        <h3>${safeTitle}</h3>
                         <p>${displayYear}${displayYear && (cardGenres || typeInfo) ? ' • ' : ''}${cardGenres || ''}${cardGenres && typeInfo ? ' • ' : ''}${typeInfo}</p>
-                        ${item.description ? `<p class="list-item-desc">${this.shorten(item.description, 160)}</p>` : ''}
+                        ${safeDesc ? `<p class="list-item-desc">${safeDesc}</p>` : ''}
                         ${progressInfo}
                         <div class="list-item-rating">
                             <span class="stars">${stars}</span>
@@ -3180,9 +3189,29 @@ class MovieTracker {
                     ` : ''}
                     `}
                 </div>
-            `;
-            listContainer.innerHTML += listItemHtml;
+            `);
         });
+
+        // Jednorazowy zapis do DOM zamiast innerHTML += w pętli
+        listContainer.innerHTML = chunks.join('');
+
+        // Paginacja i przycisk powrotu na górę (jak w Top filmy / Wyszukaj)
+        const remaining = filteredItems.length - visibleItems.length;
+        const showMoreBtn = remaining > 0;
+        const showTopBtn = visibleItems.length >= 60;
+        if (moreWrap) moreWrap.style.display = (showMoreBtn || showTopBtn) ? 'flex' : 'none';
+        if (moreBtn) {
+            moreBtn.style.display = showMoreBtn ? 'inline-block' : 'none';
+            moreBtn.textContent = `Pokaż więcej (${remaining})`;
+            moreBtn.onclick = () => {
+                this._myListLimit += 40;
+                this.displayMyList(filterStatus, { resetLimit: false });
+            };
+        }
+        if (scrollTopBtn) {
+            scrollTopBtn.style.display = showTopBtn ? 'inline-flex' : 'none';
+            scrollTopBtn.onclick = () => this.scrollToTop();
+        }
 
         // Zaktualizuj statystyki
         this.updateListStats(filteredItems.length);
@@ -3389,7 +3418,7 @@ class MovieTracker {
             card.dataset.movieId = m.id;
             card.innerHTML = `
                 <span class="top-movie-rank">#${rank}</span>
-                <img src="${poster}" alt="${this.escapeHtml(m.title || '')}" loading="lazy">
+                <img src="${poster}" alt="${this.escapeHtml(m.title || '')}" loading="lazy" decoding="async">
                 <div class="top-movie-info">
                     <div class="top-movie-title">${this.escapeHtml(m.title || '')}</div>
                     <div class="top-movie-score">${scoreLabel}</div>
@@ -3749,7 +3778,7 @@ class MovieTracker {
             const reasonHtml = m.ai_reason ? `<p class="ask-ai-reason">${this.escapeHtml(m.ai_reason)}</p>` : '';
 
             card.innerHTML = `
-                <img src="${poster}" alt="${this.escapeHtml(m.title || '')}" loading="lazy">
+                <img src="${poster}" alt="${this.escapeHtml(m.title || '')}" loading="lazy" decoding="async">
                 <div class="ask-ai-card-body">
                     <div class="ask-ai-card-title">${this.escapeHtml(m.title || '')}${year ? ` (${this.escapeHtml(year)})` : ''}</div>
                     <div class="ask-ai-card-meta">
@@ -3882,7 +3911,7 @@ class MovieTracker {
 
             card.innerHTML = `
                 ${cfLabel}
-                <img src="${poster}" alt="${this.escapeHtml(m.title || '')}" loading="lazy">
+                <img src="${poster}" alt="${this.escapeHtml(m.title || '')}" loading="lazy" decoding="async">
                 <div class="for-you-card-body">
                     <div class="for-you-card-title">${this.escapeHtml(m.title || '')}</div>
                     <div class="for-you-card-meta">
@@ -4035,13 +4064,7 @@ class MovieTracker {
         recentItems.forEach(item => {
             const activityItem = document.createElement('div');
             activityItem.className = 'activity-item';
-            let poster = item.poster_url || item.poster || item.posterUrl || null;
-            if (poster && poster.startsWith('http://')) {
-                poster = poster.replace('http://', 'https://');
-            }
-            if (!poster) {
-                poster = `https://placehold.co/60x90/cccccc/666666/png?text=${encodeURIComponent(item.title || 'Movie')}`;
-            }
+            const poster = this.getPosterUrl(item);
             
             // Określ etykietę statusu
             let statusText = 'Obejrzano';
@@ -4050,7 +4073,7 @@ class MovieTracker {
             else if (item.status === 'dropped') statusText = 'Porzucone';
             
             activityItem.innerHTML = `
-                <img src="${poster}" alt="${item.title}">
+                <img src="${poster}" alt="${this.escapeHtml(item.title || '')}" loading="lazy" decoding="async">
                 <div class="activity-info">
                     <h4>${item.title}</h4>
                     ${this.getStatusBadge(item.status)}
@@ -4303,7 +4326,7 @@ class MovieTracker {
                 }
                 const avg = item.avgEpisodeLength || item.avg_episode_length || item.duration || null;
                 movieCard.innerHTML = `
-                <img src="${poster}" alt="${item.title}">
+                <img src="${poster}" alt="${this.escapeHtml(item.title || '')}" loading="lazy" decoding="async">
                 <div class="movie-card-content">
                     <h3>${item.title}</h3>
                     <p class="movie-card-meta">${cardYear}${cardYear && (cardGenre || avg) ? ' • ' : ''}${cardGenre}${(avg && item.type === 'series') ? ' • śr. ' + avg + ' min' : ''}</p>
@@ -4391,8 +4414,8 @@ class MovieTracker {
         } catch (e) {
             console.warn('Failed to fetch movie details for modal:', e);
         }
-        // Upewnij się, że modal dostaje prawidłowy URL plakatu (schemat DB)
-            const poster = this.getPosterUrl(movie);
+        // Upewnij się, że modal dostaje prawidłowy URL plakatu w wyższej rozdzielczości (w500)
+            const poster = this.getPosterUrl(movie, { size: 'w500' });
             document.getElementById('modal-poster').src = poster;
         document.getElementById('modal-title').textContent = movie.title;
         document.getElementById('modal-description').textContent = movie.description && movie.description.trim() !== '' ? movie.description : 'Brak opisu';
@@ -6009,7 +6032,7 @@ class MovieTracker {
                 const year = m.release_date ? ` (${String(m.release_date).slice(0, 4)})` : '';
                 return `
                     <div class="favorites-movie-card ${isSelected ? 'selected' : ''}" data-id="${id}" onclick="app._toggleFavoriteCard(this)">
-                        <img class="favorites-movie-poster" src="${poster}" alt="${this.escapeHtml(m.title)}" loading="lazy"
+                        <img class="favorites-movie-poster" src="${poster}" alt="${this.escapeHtml(m.title)}" loading="lazy" decoding="async"
                              onerror="this.src='https://placehold.co/200x300/cccccc/666666/png?text=${encodeURIComponent(m.title || 'Film')}'">
                         <div class="favorites-check-overlay"><i class="fas fa-check"></i></div>
                         <div class="favorites-movie-title">${this.escapeHtml(m.title)}${this.escapeHtml(year)}</div>
@@ -6185,7 +6208,7 @@ class MovieTracker {
                     <div class="onboarding-rate-check">
                         <input type="checkbox" class="onboarding-watch-checkbox" data-movie-id="${item.id}" ${item.addToWatched ? 'checked' : ''} title="Dodaj do obejrzanych">
                     </div>
-                    <img class="onboarding-rate-poster" src="${item.poster_url}" alt="${this.escapeHtml(item.title)}" onerror="this.src='https://placehold.co/100x150/cccccc/666666/png?text=Film'">
+                    <img class="onboarding-rate-poster" src="${item.poster_url}" alt="${this.escapeHtml(item.title)}" loading="lazy" decoding="async" onerror="this.src='https://placehold.co/100x150/cccccc/666666/png?text=Film'">
                     <div class="onboarding-rate-info">
                         <div class="onboarding-rate-title">${this.escapeHtml(item.title)}${this.escapeHtml(year)}</div>
                         <div class="onboarding-rate-controls">
@@ -8465,7 +8488,7 @@ class MovieTracker {
                 return `
                     <div class="survey-movie-card" data-survey-card="${this.escapeHtml(key)}">
                         <div class="survey-movie-clickable" data-movie-id="${m.id}" data-set-label="${label}" title="Kliknij, aby zobaczyć szczegóły filmu">
-                            <img src="${poster}" alt="${this.escapeHtml(m.title || '')}" loading="lazy">
+                            <img src="${poster}" alt="${this.escapeHtml(m.title || '')}" loading="lazy" decoding="async">
                             <div class="survey-movie-body">
                                 <div class="survey-movie-title">${this.escapeHtml(m.title || '')}</div>
                                 <div class="survey-movie-meta">${imdb}<span>#${m.rank ?? ''}</span></div>
@@ -9539,7 +9562,7 @@ class MovieTracker {
                     <div class="review-item">
                         <div class="review-header">
                             <div class="review-user">
-                                <img src="${avatarUrl}" alt="${review.username}" class="review-avatar">
+                                <img src="${avatarUrl}" alt="${review.username}" class="review-avatar" loading="lazy" decoding="async">
                                 <div class="review-user-info">
                                     <span class="review-username">${review.username}</span>
                                     <span class="review-date">${displayDate}</span>
