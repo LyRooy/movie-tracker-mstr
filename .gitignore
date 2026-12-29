@@ -15,16 +15,12 @@ venv/
 ENV/
 python_env/
 
-# Ignoruj skompilowane pliki bazy danych i binarne z Go
-backend/go-admin/main
-backend/go-admin/go-admin
+# Ignoruj skompilowane pliki binarne
 *.exe
 *.exe~
 *.dll
 *.so
 *.dylib
-__debug_bin
-.crash
 
 # Ignoruj pliki IDE i systemowe
 .vscode/
@@ -53,3 +49,7 @@ backend/python/models/*.tmp
 
 # Ignoruj wyniki ankiet i logi opoznien zapisywane na serwerze
 backend/python/survey_results/
+
+# Lokalne notatki i lista TODO
+tytuly-pl.md
+ideas.md

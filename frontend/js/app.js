@@ -62,7 +62,6 @@ class MovieTracker {
         this.startFriendRequestsPolling();
         const askWidget = document.getElementById('ask-ai-widget');
         if (askWidget) askWidget.style.display = 'block';
-        await this.generateCalendar();
         await this.loadMoviesData();
         this.setupTheme();
 
@@ -705,6 +704,8 @@ class MovieTracker {
             return;
         }
 
+        const prevSection = this.currentSection;
+
         // Ukryj wszystkie sekcje
         document.querySelectorAll('.section').forEach(section => {
             section.classList.remove('active');
@@ -720,6 +721,43 @@ class MovieTracker {
             if (globalScrollTopBtn) globalScrollTopBtn.classList.remove('is-visible');
         } else {
             console.warn('showSection: section not found:', sectionName);
+        }
+
+        // Odchudzanie DOM i zwalnianie buforów po wyjściu z ciężkich sekcji
+        if (prevSection && prevSection !== sectionName) {
+            if (prevSection === 'statistics') {
+                this.destroyAllCharts();
+            } else if (prevSection === 'my-list') {
+                const listContainer = document.getElementById('my-list-content');
+                const moreWrap = document.getElementById('my-list-more');
+                if (listContainer) listContainer.innerHTML = '';
+                if (moreWrap) moreWrap.style.display = 'none';
+            } else if (prevSection === 'search') {
+                const resultsContainer = document.getElementById('search-results');
+                if (resultsContainer && resultsContainer.querySelectorAll('.movie-card').length > 30) {
+                    resultsContainer.innerHTML = '';
+                    if (this._searchResultsMap) this._searchResultsMap.clear();
+                    this._searchDomTrimmed = true;
+                }
+            } else if (prevSection === 'dashboard') {
+                const topContainer = document.getElementById('top-movies-list');
+                if (topContainer) {
+                    const cards = topContainer.querySelectorAll('.top-movie-card');
+                    if (cards.length > 40) {
+                        for (let i = 40; i < cards.length; i++) {
+                            const idKey = String(cards[i].dataset.movieId || '');
+                            if (idKey && this._topMoviesMap) this._topMoviesMap.delete(idKey);
+                            cards[i].remove();
+                        }
+                        this._topPage = 0;
+                        this._topHasMore = true;
+                        const moreWrap = document.getElementById('top-movies-more');
+                        const moreBtn = document.getElementById('top-movies-load-more');
+                        if (moreWrap) moreWrap.style.display = 'flex';
+                        if (moreBtn) moreBtn.style.display = 'inline-block';
+                    }
+                }
+            }
         }
 
         // Zaktualizuj nawigację (bezpiecznie)
@@ -751,8 +789,13 @@ class MovieTracker {
             if (!this._dbYearsLoaded) {
                 this.generateYearOptions();
             }
-            if (!this._searchState) {
+            if (!this._searchState || this._searchDomTrimmed) {
+                this._searchDomTrimmed = false;
                 this.performSearch();
+            }
+        } else if (sectionName === 'calendar') {
+            if (!this._calendarLoaded || this._calendarDirty) {
+                this.generateCalendar();
             }
         } else if (sectionName === 'profile') {
             this.loadProfileData();
@@ -3496,6 +3539,21 @@ class MovieTracker {
         if (!container) return;
 
         this._topLoaded = true;
+        if (!this._topMoviesMap || !append) {
+            this._topMoviesMap = new Map();
+        }
+        if (!container.dataset.delegatedClickBound) {
+            container.dataset.delegatedClickBound = '1';
+            container.addEventListener('click', (e) => {
+                const card = e.target.closest('.top-movie-card');
+                if (!card || !container.contains(card)) return;
+                const idKey = String(card.dataset.movieId || '');
+                const m = this._topMoviesMap ? this._topMoviesMap.get(idKey) : null;
+                if (!m) return;
+                const watched = this.watchedMovies.find(w => String(w.id) === idKey || String(w.movie_id) === idKey);
+                this.openMovieModal(watched || m, false);
+            });
+        }
         if (!append) container.innerHTML = '';
 
         const list = Array.isArray(movies) ? movies : [];
@@ -3521,7 +3579,9 @@ class MovieTracker {
 
             const card = document.createElement('div');
             card.className = 'top-movie-card';
-            card.dataset.movieId = m.id;
+            const idKey = String(m.id);
+            card.dataset.movieId = idKey;
+            this._topMoviesMap.set(idKey, m);
             card.innerHTML = `
                 <span class="top-movie-rank">#${rank}</span>
                 <img src="${poster}" alt="${this.escapeHtml(m.title || '')}" loading="lazy" decoding="async">
@@ -3530,14 +3590,6 @@ class MovieTracker {
                     <div class="top-movie-score">${scoreLabel}</div>
                 </div>
             `;
-            card.addEventListener('click', () => {
-                const watched = this.watchedMovies.find(w => w.id === m.id || w.movie_id === m.id);
-                if (watched) {
-                    this.openMovieModal(watched, false);
-                } else {
-                    this.openMovieModal(m, false);
-                }
-            });
             container.appendChild(card);
         });
 
@@ -4377,6 +4429,24 @@ class MovieTracker {
 
     displaySearchResults(results, hasMore = false, append = false) {
         const resultsContainer = document.getElementById('search-results');
+        if (!resultsContainer) return;
+
+        if (!this._searchResultsMap || !append) {
+            this._searchResultsMap = new Map();
+        }
+        if (!resultsContainer.dataset.delegatedClickBound) {
+            resultsContainer.dataset.delegatedClickBound = '1';
+            resultsContainer.addEventListener('click', (e) => {
+                const card = e.target.closest('.movie-card');
+                if (!card || !resultsContainer.contains(card)) return;
+                const idKey = String(card.dataset.movieId || '');
+                const item = this._searchResultsMap ? this._searchResultsMap.get(idKey) : null;
+                if (!item) return;
+                // Upewnij się, że obiekt ma pole poster ustawione (modal używa movie.poster)
+                item.poster = this.getPosterUrl(item);
+                this.openMovieModal(item);
+            });
+        }
 
         // Usuń poprzedni przycisk "Pokaż więcej"; licznik usuwamy tylko przy nowym wyszukiwaniu
         resultsContainer.querySelector('.load-more-btn')?.remove();
@@ -4411,6 +4481,9 @@ class MovieTracker {
         results.forEach(item => {
             const movieCard = document.createElement('div');
             movieCard.className = 'movie-card';
+            const idKey = String(item.id);
+            movieCard.dataset.movieId = idKey;
+            this._searchResultsMap.set(idKey, item);
             const poster = this.getPosterUrl(item);
                 const cardGenre = this.parseGenres(item.genre).join(', ');
                 const rawYear = item.release_date || item.year || '';
@@ -4436,12 +4509,6 @@ class MovieTracker {
                     </div>
                 </div>
             `;
-
-            movieCard.addEventListener('click', () => {
-                // Upewnij się, że obiekt ma pole poster ustawione (modal używa movie.poster)
-                item.poster = this.getPosterUrl(item);
-                this.openMovieModal(item);
-            });
 
             resultsContainer.appendChild(movieCard);
         });
@@ -5127,8 +5194,17 @@ class MovieTracker {
         return notification; // Zwróć element, aby móc go usunąć ręcznie
     }
 
+    invalidateCalendar() {
+        this._calendarDirty = true;
+        if (this.currentSection === 'calendar') {
+            return this.generateCalendar().catch(() => {});
+        }
+        return Promise.resolve();
+    }
+
     async generateCalendar() {
         const calendar = document.getElementById('calendar-container');
+        if (!calendar) return;
 
         // Ładuj rzeczywiste premiery z bazy danych
         const premieres = await this.loadPremieres();
@@ -5148,6 +5224,8 @@ class MovieTracker {
         `;
 
         calendar.innerHTML = calendarHTML;
+        this._calendarLoaded = true;
+        this._calendarDirty = false;
     }
 
     async loadPremieres() {
@@ -5321,7 +5399,35 @@ class MovieTracker {
         return html;
     }
 
-    loadCharts() {
+    ensureChartJs() {
+        if (typeof window.Chart !== 'undefined') {
+            return Promise.resolve(window.Chart);
+        }
+        if (this._chartJsPromise) {
+            return this._chartJsPromise;
+        }
+        this._chartJsPromise = new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            script.src = 'https://cdn.jsdelivr.net/npm/chart.js';
+            script.async = true;
+            script.onload = () => resolve(window.Chart);
+            script.onerror = () => {
+                this._chartJsPromise = null;
+                reject(new Error('Nie udało się załadować biblioteki Chart.js'));
+            };
+            document.head.appendChild(script);
+        });
+        return this._chartJsPromise;
+    }
+
+    async loadCharts() {
+        try {
+            await this.ensureChartJs();
+        } catch (err) {
+            console.error('Chart.js load error:', err);
+            return;
+        }
+        if (this.currentSection !== 'statistics') return;
         this.loadTypeChart();
         this.loadGenreChart();
         this.loadTimeChart();
@@ -5334,10 +5440,17 @@ class MovieTracker {
         }
     }
 
+    destroyAllCharts() {
+        if (!this._charts) return;
+        Object.keys(this._charts).forEach(key => this.destroyChart(key));
+    }
+
     loadTypeChart() {
         if (!this._charts) this._charts = {};
         this.destroyChart('type');
-        const ctx = document.getElementById('typeChart').getContext('2d');
+        const canvas = document.getElementById('typeChart');
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
         const movies = this.watchedMovies.filter(item => item.type === 'movie').length;
         const series = this.watchedMovies.filter(item => item.type === 'series').length;
 
@@ -5364,7 +5477,9 @@ class MovieTracker {
     loadGenreChart() {
         if (!this._charts) this._charts = {};
         this.destroyChart('genre');
-        const ctx = document.getElementById('genreChart').getContext('2d');
+        const canvas = document.getElementById('genreChart');
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
         const genres = {};
         
         this.watchedMovies.forEach(item => {
@@ -5395,11 +5510,14 @@ class MovieTracker {
     loadTimeChart() {
         if (!this._charts) this._charts = {};
         this.destroyChart('time');
-        const ctx = document.getElementById('timeChart').getContext('2d');
+        const canvas = document.getElementById('timeChart');
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
         const monthlyData = {};
         
         this.watchedMovies.forEach(item => {
-            const month = item.watchedDate.substring(0, 7);
+            const month = (item.watchedDate || '').substring(0, 7);
+            if (!month) return;
             monthlyData[month] = (monthlyData[month] || 0) + 1;
         });
 
@@ -7291,7 +7409,7 @@ class MovieTracker {
                 }
                 
                 // Odśwież kalendarz aby pokazać nowe premiery
-                try { await this.generateCalendar(); } catch (e) { console.debug('Kalendarz niedostępny'); }
+                await this.invalidateCalendar();
             } else {
                 const error = await response.json();
                 this.showNotification(error.error || 'Błąd podczas zapisywania', 'error');
@@ -7513,7 +7631,7 @@ class MovieTracker {
                 this.showNotification('Film usunięty', 'success');
                 this.loadAdminMovies();
                 // Odśwież kalendarz
-                try { await this.generateCalendar(); } catch (e) { console.debug('Calendar not available'); }
+                await this.invalidateCalendar();
             } else {
                 const error = await response.json();
                 this.showNotification(error.error || 'Błąd podczas usuwania filmu', 'error');
@@ -7969,7 +8087,7 @@ class MovieTracker {
                 this.closeAdminModal('admin-seasons-modal');
                 this.loadAdminMovies();
                 // Odśwież kalendarz
-                try { await this.generateCalendar(); } catch (e) { console.debug('Calendar not available'); }
+                await this.invalidateCalendar();
             } else {
                 const error = await response.json();
                 this.showNotification(error.error || 'Błąd podczas zapisywania sezonów', 'error');
