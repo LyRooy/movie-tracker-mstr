@@ -937,29 +937,49 @@ body {
 .hamburger {
     display: none;
     flex-direction: column;
+    align-items: center;
+    justify-content: center;
     cursor: pointer;
-    padding: 0.5rem;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    background: transparent;
+    transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .hamburger span {
-    width: 25px;
-    height: 3px;
+    width: 18px;
+    height: 2px;
     background-color: var(--text-color);
-    margin: 3px 0;
-    transition: var(--transition);
-    border-radius: 3px;
+    margin: 2.5px 0;
+    transition: transform 0.2s ease, opacity 0.2s ease, background-color 0.2s ease;
+    border-radius: 2px;
+}
+
+.hamburger:hover,
+.hamburger.active {
+    background: color-mix(in srgb, var(--accent-color) 14%, transparent);
+    border-color: color-mix(in srgb, var(--accent-color) 35%, transparent);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--accent-color) 24%, transparent);
+}
+
+.hamburger.active span {
+    background-color: var(--accent-color);
 }
 
 .hamburger.active span:nth-child(1) {
-    transform: rotate(-45deg) translate(-5px, 6px);
+    transform: translateY(7px) rotate(45deg);
 }
 
 .hamburger.active span:nth-child(2) {
     opacity: 0;
+    transform: scaleX(0);
 }
 
 .hamburger.active span:nth-child(3) {
-    transform: rotate(45deg) translate(-5px, -6px);
+    transform: translateY(-7px) rotate(-45deg);
 }
 
 /* Główna zawartość */
@@ -2790,17 +2810,32 @@ h3 {
 
 .close {
     position: absolute;
-    right: 20px;
-    top: 20px;
-    font-size: 2rem;
-    font-weight: bold;
+    right: 16px;
+    top: 16px;
+    width: 36px;
+    height: 36px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.55rem;
+    font-weight: 500;
+    line-height: 1;
     color: var(--text-secondary);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 10px;
     cursor: pointer;
+    transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
     z-index: 2001;
 }
 
-.close:hover {
+.close:hover,
+.close:focus-visible {
     color: var(--accent-color);
+    background: color-mix(in srgb, var(--accent-color) 14%, transparent);
+    border-color: color-mix(in srgb, var(--accent-color) 35%, transparent);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--accent-color) 24%, transparent);
+    outline: none;
 }
 
 .modal-header {
@@ -4700,17 +4735,31 @@ body.transitions-enabled * {
 .fpm-close {
     position: absolute;
     top: 1rem;
-    right: 1.25rem;
-    background: none;
-    border: none;
-    font-size: 2rem;
-    font-weight: bold;
+    right: 1rem;
+    width: 36px;
+    height: 36px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    font-size: 1.55rem;
+    font-weight: 500;
     color: var(--text-secondary);
     cursor: pointer;
     z-index: 10;
     line-height: 1;
+    transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }
-.fpm-close:hover { color: var(--accent-color); }
+.fpm-close:hover,
+.fpm-close:focus-visible {
+    color: var(--accent-color);
+    background: color-mix(in srgb, var(--accent-color) 14%, transparent);
+    border-color: color-mix(in srgb, var(--accent-color) 35%, transparent);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--accent-color) 24%, transparent);
+    outline: none;
+}
 
 /* HEADER: avatar + info + przyciski */
 .fpm-header {
@@ -4734,6 +4783,22 @@ body.transitions-enabled * {
 .fpm-info {
     flex: 1;
     min-width: 0;
+}
+.fpm-title-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+.fpm-title-row h2 {
+    margin: 0;
+}
+.fpm-desc-empty {
+    font-style: italic;
+    opacity: 0.7;
+}
+.fpm-actions:empty {
+    display: none;
 }
 .fpm-info h2 {
     margin: 0 0 0.3rem;
@@ -4861,11 +4926,86 @@ body.transitions-enabled * {
 
 /* ZAKŁADKA: LISTA FILMÓW ZNAJOMEGO */
 .fpm-list-panel {
+    position: relative;
     display: flex;
     flex-direction: column;
     flex: 1;
     min-height: 0;
     overflow: hidden;
+}
+
+.fpm-scroll-top-btn {
+    position: absolute;
+    right: 14px;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    z-index: 15;
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    border: 1px solid var(--border-color);
+    background: var(--surface-color);
+    color: var(--text-color);
+    font-size: 0.95rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(8px);
+    transition: opacity 0.2s ease, transform 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.fpm-scroll-top-btn.is-visible {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateY(0);
+}
+
+.fpm-scroll-top-btn:hover {
+    border-color: var(--secondary-color);
+    color: var(--secondary-color);
+}
+
+.global-scroll-top-btn {
+    position: fixed;
+    right: 27px;
+    bottom: 94px;
+    z-index: 1490;
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+    border: 1px solid var(--border-color);
+    background: var(--surface-color);
+    color: var(--text-color);
+    font-size: 1.05rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(10px);
+    transition: opacity 0.2s ease, transform 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.global-scroll-top-btn.is-visible {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateY(0);
+}
+
+.global-scroll-top-btn:hover {
+    border-color: var(--secondary-color);
+    color: var(--secondary-color);
+    transform: translateY(-2px);
+}
+
+body.ask-ai-mobile-open .global-scroll-top-btn {
+    opacity: 0;
+    pointer-events: none;
 }
 
 .fpm-list-controls {
@@ -5908,6 +6048,21 @@ body.transitions-enabled * {
 .ask-ai-icon-btn:hover {
     background: var(--background-color);
     color: var(--text-color);
+}
+
+#ask-ai-close {
+    border: 1px solid transparent;
+    border-radius: 10px;
+    transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+#ask-ai-close:hover,
+#ask-ai-close:focus-visible {
+    color: var(--accent-color);
+    background: color-mix(in srgb, var(--accent-color) 14%, transparent);
+    border-color: color-mix(in srgb, var(--accent-color) 35%, transparent);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--accent-color) 24%, transparent);
+    outline: none;
 }
 
 .ask-ai-messages {
@@ -7023,10 +7178,15 @@ body.transitions-enabled * {
     }
 
     .fpm-header {
-        flex-wrap: nowrap;
+        flex-wrap: wrap;
         padding: 0.65rem 2.75rem 0.65rem 0.85rem;
         gap: 0.7rem;
         align-items: center;
+    }
+
+    .fpm-info {
+        flex: 1;
+        min-width: 0;
     }
 
     .fpm-avatar {
@@ -7037,17 +7197,23 @@ body.transitions-enabled * {
 
     .fpm-info h2 {
         font-size: 1.05rem;
-        margin-bottom: 0.15rem;
+        margin: 0;
     }
 
     .fpm-desc {
-        font-size: 0.8rem;
-        margin-top: 0.15rem;
+        font-size: 0.82rem;
+        margin-top: 0.2rem;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
     }
 
     .fpm-since {
-        font-size: 0.74rem;
-        margin-top: 0.15rem;
+        font-size: 0.78rem;
+        margin-top: 0.2rem;
+        white-space: nowrap;
     }
 
     .fpm-stats {
@@ -7299,5 +7465,14 @@ body.transitions-enabled * {
     .profile-tab-btn {
         font-size: 0.78rem;
         padding: 0.65rem 0.2rem;
+    }
+}
+
+@media (max-width: 640px) {
+    .global-scroll-top-btn {
+        right: 19px;
+        bottom: calc(86px + env(safe-area-inset-bottom, 0px));
+        width: 48px;
+        height: 48px;
     }
 }

@@ -682,6 +682,19 @@ class MovieTracker {
                 });
             }
         }
+
+        // Globalny przycisk "Wróć na górę" widoczny na każdej scrollowanej podstronie
+        const globalScrollTopBtn = document.getElementById('global-scroll-top-btn');
+        if (globalScrollTopBtn && !globalScrollTopBtn.dataset.bound) {
+            globalScrollTopBtn.dataset.bound = '1';
+            const updateGlobalScrollBtn = () => {
+                const y = window.scrollY || window.pageYOffset || 0;
+                globalScrollTopBtn.classList.toggle('is-visible', y > 280);
+            };
+            globalScrollTopBtn.addEventListener('click', () => this.scrollToTop());
+            window.addEventListener('scroll', updateGlobalScrollBtn, { passive: true });
+            updateGlobalScrollBtn();
+        }
     }
     // ============= KONIEC BIND EVENTS =============
 
@@ -703,6 +716,8 @@ class MovieTracker {
             targetSection.classList.add('active');
             this.currentSection = sectionName;
             window.scrollTo(0, 0);
+            const globalScrollTopBtn = document.getElementById('global-scroll-top-btn');
+            if (globalScrollTopBtn) globalScrollTopBtn.classList.remove('is-visible');
         } else {
             console.warn('showSection: section not found:', sectionName);
         }
@@ -2264,8 +2279,17 @@ class MovieTracker {
                         </div>
                         <div id="fpm-list-summary" class="fpm-list-summary"></div>
                         <div id="fpm-movies-scroll" class="fpm-movies-scroll"></div>
+                        <button type="button" id="fpm-scroll-top-btn" class="fpm-scroll-top-btn" aria-label="Wróć na górę listy" title="Wróć na górę listy">
+                            <i class="fas fa-arrow-up"></i>
+                        </button>
                     </div>
         ` : '';
+
+        const controlsHtml = (this.getProfileFriendshipControls(profile) || '').trim();
+        const actionsHtml = controlsHtml ? `<div class="fpm-actions">${controlsHtml}</div>` : '';
+        const friendshipBadgeHtml = profile.friendship
+            ? `<span class="friendship-status ${profile.friendship.status}">${profile.friendship.status === 'pending' ? 'Oczekujące' : profile.friendship.status === 'accepted' ? 'Znajomi' : profile.friendship.status === 'rejected' ? 'Odrzucone' : profile.friendship.status}</span>`
+            : '';
 
         const modalHtml = `
             <div class="modal active" id="friend-profile-modal" role="dialog" aria-modal="true" aria-labelledby="friend-profile-title">
@@ -2276,14 +2300,14 @@ class MovieTracker {
                     <div class="fpm-header">
                         <img src="${avatar}" alt="${safeNick}" class="fpm-avatar">
                         <div class="fpm-info">
-                            <h2 id="friend-profile-title">${safeNick}</h2>
-                            ${profile.friendship ? `<span class="friendship-status ${profile.friendship.status}">${profile.friendship.status === 'pending' ? 'Oczekujące' : profile.friendship.status === 'accepted' ? 'Znajomi' : profile.friendship.status === 'rejected' ? 'Odrzucone' : profile.friendship.status}</span>` : ''}
-                            <p class="fpm-desc">${safeDesc}</p>
+                            <div class="fpm-title-row">
+                                <h2 id="friend-profile-title">${safeNick}</h2>
+                                ${friendshipBadgeHtml}
+                            </div>
+                            <p class="fpm-desc">${safeDesc || '<span class="fpm-desc-empty">Brak opisu</span>'}</p>
                             <p class="fpm-since"><i class="fas fa-calendar-alt"></i> Członek od ${memberSince}</p>
                         </div>
-                        <div class="fpm-actions">
-                            ${this.getProfileFriendshipControls(profile)}
-                        </div>
+                        ${actionsHtml}
                     </div>
 
                     <!-- STATYSTYKI - jeden rząd -->
@@ -2417,6 +2441,19 @@ class MovieTracker {
                     this.renderFriendMoviesList();
                 });
             }
+
+            const fpmScrollEl = modal.querySelector('#fpm-movies-scroll');
+            const fpmScrollTopBtn = modal.querySelector('#fpm-scroll-top-btn');
+            if (fpmScrollEl && fpmScrollTopBtn) {
+                const updateFpmScrollBtn = () => {
+                    fpmScrollTopBtn.classList.toggle('is-visible', fpmScrollEl.scrollTop > 220);
+                };
+                fpmScrollEl.addEventListener('scroll', updateFpmScrollBtn, { passive: true });
+                fpmScrollTopBtn.addEventListener('click', () => {
+                    fpmScrollEl.scrollTo({ top: 0, behavior: 'smooth' });
+                });
+                updateFpmScrollBtn();
+            }
         }
     }
 
@@ -2485,6 +2522,13 @@ class MovieTracker {
                 chip.classList.toggle('active', (chip.dataset.fpmStatus || 'all') === state.status);
             });
             this.updateFriendListChipCounts();
+
+            if (preset || targetTab === 'movies' || targetTab === 'series') {
+                const scrollEl = modal.querySelector('#fpm-movies-scroll');
+                const fpmScrollTopBtn = modal.querySelector('#fpm-scroll-top-btn');
+                if (scrollEl) scrollEl.scrollTop = 0;
+                if (fpmScrollTopBtn) fpmScrollTopBtn.classList.remove('is-visible');
+            }
 
             if (!state.loaded && !state.loading) {
                 this.loadFriendMoviesList(state.userId);
