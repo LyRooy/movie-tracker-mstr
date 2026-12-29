@@ -2728,11 +2728,9 @@ class MovieTracker {
         }).join('');
 
         const remaining = filtered.length - visible.length;
-        const showBottomTopBtn = visible.length >= 10;
-        const loadMoreHtml = (remaining > 0 || showBottomTopBtn)
+        const loadMoreHtml = remaining > 0
             ? `<div class="fpm-list-more-wrap">
-                ${remaining > 0 ? `<button type="button" class="btn btn-secondary btn-sm" id="fpm-list-load-more">Pokaż więcej (${remaining})</button>` : ''}
-                ${showBottomTopBtn ? `<button type="button" class="btn btn-secondary btn-sm fpm-bottom-top-btn" id="fpm-list-scroll-top"><i class="fas fa-arrow-up"></i> Do góry</button>` : ''}
+                <button type="button" class="btn btn-secondary btn-sm" id="fpm-list-load-more">Pokaż więcej (${remaining})</button>
                </div>`
             : '';
 
@@ -2762,17 +2760,6 @@ class MovieTracker {
                 if (!this._friendProfileState) return;
                 this._friendProfileState.limit += 40;
                 this.renderFriendMoviesList();
-            });
-        }
-
-        const bottomTopBtn = scrollEl.querySelector('#fpm-list-scroll-top');
-        if (bottomTopBtn) {
-            bottomTopBtn.addEventListener('click', () => {
-                scrollEl.scrollTo({ top: 0, behavior: 'smooth' });
-                const modal = document.getElementById('friend-profile-modal');
-                if (modal && modal.scrollTop > 0) {
-                    modal.scrollTo({ top: 0, behavior: 'smooth' });
-                }
             });
         }
 
@@ -3173,7 +3160,6 @@ class MovieTracker {
         const listContainer = document.getElementById('my-list-content');
         const moreWrap = document.getElementById('my-list-more');
         const moreBtn = document.getElementById('my-list-load-more');
-        const scrollTopBtn = document.getElementById('my-list-scroll-top');
         if (!listContainer) {
             console.error('Lista container not found');
             return;
@@ -3320,11 +3306,10 @@ class MovieTracker {
         // Jednorazowy zapis do DOM zamiast innerHTML += w pętli
         listContainer.innerHTML = chunks.join('');
 
-        // Paginacja i przycisk powrotu na górę (jak w Top filmy / Wyszukaj)
+        // Paginacja (powrót na górę obsługuje pływający przycisk)
         const remaining = filteredItems.length - visibleItems.length;
         const showMoreBtn = remaining > 0;
-        const showTopBtn = visibleItems.length >= 60;
-        if (moreWrap) moreWrap.style.display = (showMoreBtn || showTopBtn) ? 'flex' : 'none';
+        if (moreWrap) moreWrap.style.display = showMoreBtn ? 'flex' : 'none';
         if (moreBtn) {
             moreBtn.style.display = showMoreBtn ? 'inline-block' : 'none';
             moreBtn.textContent = `Pokaż więcej (${remaining})`;
@@ -3332,10 +3317,6 @@ class MovieTracker {
                 this._myListLimit += this._getMyListPageSize(listContainer);
                 this.displayMyList(filterStatus, { resetLimit: false });
             };
-        }
-        if (scrollTopBtn) {
-            scrollTopBtn.style.display = showTopBtn ? 'inline-flex' : 'none';
-            scrollTopBtn.onclick = () => this.scrollToTop();
         }
 
         // Zaktualizuj statystyki
@@ -3560,19 +3541,12 @@ class MovieTracker {
             container.appendChild(card);
         });
 
-        const shownCount = container.querySelectorAll('.top-movie-card').length;
-        const showTopBtn = shownCount >= 60;
         const showMoreBtn = Boolean(this._topHasMore);
-        const scrollTopBtn = document.getElementById('top-movies-scroll-top');
 
-        if (moreWrap) moreWrap.style.display = (showMoreBtn || showTopBtn) ? 'flex' : 'none';
+        if (moreWrap) moreWrap.style.display = showMoreBtn ? 'flex' : 'none';
         if (moreBtn) {
             moreBtn.style.display = showMoreBtn ? 'inline-block' : 'none';
             moreBtn.onclick = () => this.loadTopMovies(this._topSort, this._topPage + 1, true, this._topOrder);
-        }
-        if (scrollTopBtn) {
-            scrollTopBtn.style.display = showTopBtn ? 'inline-flex' : 'none';
-            scrollTopBtn.onclick = () => this.scrollToTop();
         }
 
         // Podpnij przyciski sortowania (tylko raz przy pierwszym renderze)
@@ -4488,27 +4462,16 @@ class MovieTracker {
 
         // Przycisk "Pokaż więcej" i opcjonalny powrót na górę przy >= 60 pozycjach
         const shown = resultsContainer.querySelectorAll('.movie-card').length;
-        const showTopBtn = shown >= 60;
-        if (hasMore || showTopBtn) {
+        if (hasMore) {
             const loadMoreBtn = document.createElement('div');
             loadMoreBtn.className = 'load-more-btn';
-            if (hasMore) {
-                const remaining = typeof this._searchTotal === 'number' ? this._searchTotal - shown : '';
-                const label = remaining ? `Pokaż więcej (jeszcze ~${remaining.toLocaleString('pl-PL')})` : 'Pokaż więcej';
-                const moreButton = document.createElement('button');
-                moreButton.type = 'button';
-                moreButton.textContent = label;
-                moreButton.onclick = () => this.loadMoreSearchResults();
-                loadMoreBtn.appendChild(moreButton);
-            }
-            if (showTopBtn) {
-                const topButton = document.createElement('button');
-                topButton.type = 'button';
-                topButton.className = 'scroll-top-btn';
-                topButton.innerHTML = '<i class="fas fa-arrow-up"></i> Do góry';
-                topButton.onclick = () => this.scrollToTop();
-                loadMoreBtn.appendChild(topButton);
-            }
+            const remaining = typeof this._searchTotal === 'number' ? this._searchTotal - shown : '';
+            const label = remaining ? `Pokaż więcej (jeszcze ~${remaining.toLocaleString('pl-PL')})` : 'Pokaż więcej';
+            const moreButton = document.createElement('button');
+            moreButton.type = 'button';
+            moreButton.textContent = label;
+            moreButton.onclick = () => this.loadMoreSearchResults();
+            loadMoreBtn.appendChild(moreButton);
             resultsContainer.appendChild(loadMoreBtn);
         }
     }
