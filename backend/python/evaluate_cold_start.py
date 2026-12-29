@@ -17,6 +17,7 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -54,6 +55,10 @@ STAGE_NAMES = [
     "3_k6_ratings",
     "4_full_profile",
 ]
+
+
+def to_int(value: Any) -> int:
+    return int(value)
 
 
 def round_or_none(value: float | None, digits: int = 4) -> float | None:
@@ -228,9 +233,9 @@ def predict_cf_stage(
         return [], {}, round((time.perf_counter() - t0) * 1000, 2)
 
     candidate_ids = [
-        int(mid)
+        to_int(mid)
         for mid in other_users_ratings_df["movie_id"].unique()
-        if int(mid) not in exclude_ids
+        if to_int(mid) not in exclude_ids
     ]
     if not candidate_ids:
         return [], {}, round((time.perf_counter() - t0) * 1000, 2)
@@ -272,7 +277,7 @@ def predict_cb_stage(
     if not good_movies:
         return [], round((time.perf_counter() - t0) * 1000, 2)
 
-    valid_indices = [int(movie_indices[mid]) for mid in good_movies if mid in movie_indices]
+    valid_indices = [to_int(movie_indices[mid]) for mid in good_movies if mid in movie_indices]
     if not valid_indices:
         return [], round((time.perf_counter() - t0) * 1000, 2)
 
@@ -286,7 +291,7 @@ def predict_cb_stage(
 
     for excl_id in exclude_ids:
         if excl_id in movie_indices:
-            total_scores[int(movie_indices[excl_id])] = 0.0
+            total_scores[to_int(movie_indices[excl_id])] = 0.0
 
     positive_indices = np.flatnonzero(total_scores > 0.0)
     if positive_indices.size == 0:
@@ -300,7 +305,7 @@ def predict_cb_stage(
         top_indices = positive_indices
 
     sorted_sims = sorted(
-        ((int(movie_id_map[idx]), float(total_scores[idx])) for idx in top_indices),
+        ((to_int(movie_id_map[idx]), float(total_scores[idx])) for idx in top_indices),
         key=lambda x: (-x[1], x[0]),
     )[:top_k]
     top_ids = [mid for mid, _ in sorted_sims]
@@ -384,8 +389,8 @@ def build_eligibility_splits(
             onboarding_by_user[uid].append(mid)
 
     eligible: dict[int, dict] = {}
-    for uid, user_df in df_reviews.groupby("user_id"):
-        uid = int(uid)
+    for raw_uid, user_df in df_reviews.groupby("user_id"):
+        uid = to_int(raw_uid)
         if uid in excluded_users:
             continue
         user_df = user_df.sort_values(by=["created_at", "id"], ascending=True).reset_index(drop=True)
@@ -402,7 +407,7 @@ def build_eligibility_splits(
         if len(user_df) - n_test < 3 or n_test < 1:
             continue
 
-        test_liked_ids = [int(m) for m in pos_df.iloc[-n_test:]["movie_id"].tolist()]
+        test_liked_ids = [to_int(m) for m in pos_df.iloc[-n_test:]["movie_id"].tolist()]
         test_set = set(test_liked_ids)
         train_df = user_df[~user_df["movie_id"].isin(test_set)].reset_index(drop=True)
         if len(train_df) < 3:
@@ -411,7 +416,7 @@ def build_eligibility_splits(
         raw_onboard = [mid for mid in onboarding_by_user.get(uid, []) if mid not in test_set]
         # Fallback gdy tester pominął onboarding: symulujemy 3 pierwsze pozytywne/znane wybory bez ocen gwiazdkowych
         if not raw_onboard:
-            raw_onboard = [int(m) for m in train_df.head(3)["movie_id"].tolist()]
+            raw_onboard = [to_int(m) for m in train_df.head(3)["movie_id"].tolist()]
 
         eligible[uid] = {
             "train_df": train_df,
@@ -552,7 +557,7 @@ def main():
         stage_specs.append(("4_full_profile", train_df.copy(), set(onboarding_ids)))
 
         for stage_name, stage_df, stage_onboard in stage_specs:
-            stage_rating_ids = set(int(m) for m in stage_df["movie_id"].tolist()) if not stage_df.empty else set()
+            stage_rating_ids = {to_int(m) for m in stage_df["movie_id"].tolist()} if not stage_df.empty else set()
             exclude_ids = stage_rating_ids.union(stage_onboard)
 
             # 1. CF
