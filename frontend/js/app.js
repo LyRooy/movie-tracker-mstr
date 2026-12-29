@@ -2279,9 +2279,6 @@ class MovieTracker {
                         </div>
                         <div id="fpm-list-summary" class="fpm-list-summary"></div>
                         <div id="fpm-movies-scroll" class="fpm-movies-scroll"></div>
-                        <button type="button" id="fpm-scroll-top-btn" class="fpm-scroll-top-btn" aria-label="Wróć na górę listy" title="Wróć na górę listy">
-                            <i class="fas fa-arrow-up"></i>
-                        </button>
                     </div>
         ` : '';
 
@@ -2358,6 +2355,9 @@ class MovieTracker {
                     </div>
 
                     ${listPanelHtml}
+                    <button type="button" id="fpm-scroll-top-btn" class="fpm-scroll-top-btn" aria-label="Wróć na górę listy" title="Wróć na górę listy">
+                        <i class="fas fa-arrow-up"></i>
+                    </button>
                 </div>
             </div>
         `;
@@ -2441,19 +2441,31 @@ class MovieTracker {
                     this.renderFriendMoviesList();
                 });
             }
+        }
 
-            const fpmScrollEl = modal.querySelector('#fpm-movies-scroll');
-            const fpmScrollTopBtn = modal.querySelector('#fpm-scroll-top-btn');
-            if (fpmScrollEl && fpmScrollTopBtn) {
-                const updateFpmScrollBtn = () => {
-                    fpmScrollTopBtn.classList.toggle('is-visible', fpmScrollEl.scrollTop > 220);
-                };
-                fpmScrollEl.addEventListener('scroll', updateFpmScrollBtn, { passive: true });
-                fpmScrollTopBtn.addEventListener('click', () => {
-                    fpmScrollEl.scrollTo({ top: 0, behavior: 'smooth' });
+        const fpmScrollEl = modal.querySelector('#fpm-movies-scroll');
+        const fpmBodyEl = modal.querySelector('.fpm-body');
+        const fpmActivityScrollEl = modal.querySelector('.fpm-activity-scroll');
+        const fpmScrollTopBtn = modal.querySelector('#fpm-scroll-top-btn');
+        if (fpmScrollTopBtn) {
+            const scrollContainers = [fpmScrollEl, fpmBodyEl, fpmActivityScrollEl, modal].filter(Boolean);
+            const isVisible = (el) => el === modal || el.offsetParent !== null;
+            const updateFpmScrollBtn = () => {
+                const scrolled = scrollContainers.some(el => isVisible(el) && el.scrollTop > 120);
+                fpmScrollTopBtn.classList.toggle('is-visible', scrolled);
+            };
+            this._updateFpmScrollBtn = updateFpmScrollBtn;
+            scrollContainers.forEach(el => {
+                el.addEventListener('scroll', updateFpmScrollBtn, { passive: true });
+            });
+            fpmScrollTopBtn.addEventListener('click', () => {
+                scrollContainers.forEach(el => {
+                    if (isVisible(el) && el.scrollTop > 0) {
+                        el.scrollTo({ top: 0, behavior: 'smooth' });
+                    }
                 });
-                updateFpmScrollBtn();
-            }
+            });
+            updateFpmScrollBtn();
         }
     }
 
@@ -2535,6 +2547,10 @@ class MovieTracker {
             } else {
                 this.renderFriendMoviesList();
             }
+        }
+
+        if (typeof this._updateFpmScrollBtn === 'function') {
+            this._updateFpmScrollBtn();
         }
     }
 
@@ -2712,8 +2728,12 @@ class MovieTracker {
         }).join('');
 
         const remaining = filtered.length - visible.length;
-        const loadMoreHtml = remaining > 0
-            ? `<div class="fpm-list-more-wrap"><button type="button" class="btn btn-secondary btn-sm" id="fpm-list-load-more">Pokaż więcej (${remaining})</button></div>`
+        const showBottomTopBtn = visible.length >= 10;
+        const loadMoreHtml = (remaining > 0 || showBottomTopBtn)
+            ? `<div class="fpm-list-more-wrap">
+                ${remaining > 0 ? `<button type="button" class="btn btn-secondary btn-sm" id="fpm-list-load-more">Pokaż więcej (${remaining})</button>` : ''}
+                ${showBottomTopBtn ? `<button type="button" class="btn btn-secondary btn-sm fpm-bottom-top-btn" id="fpm-list-scroll-top"><i class="fas fa-arrow-up"></i> Do góry</button>` : ''}
+               </div>`
             : '';
 
         scrollEl.innerHTML = rowsHtml + loadMoreHtml;
@@ -2743,6 +2763,21 @@ class MovieTracker {
                 this._friendProfileState.limit += 40;
                 this.renderFriendMoviesList();
             });
+        }
+
+        const bottomTopBtn = scrollEl.querySelector('#fpm-list-scroll-top');
+        if (bottomTopBtn) {
+            bottomTopBtn.addEventListener('click', () => {
+                scrollEl.scrollTo({ top: 0, behavior: 'smooth' });
+                const modal = document.getElementById('friend-profile-modal');
+                if (modal && modal.scrollTop > 0) {
+                    modal.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+            });
+        }
+
+        if (typeof this._updateFpmScrollBtn === 'function') {
+            this._updateFpmScrollBtn();
         }
     }
 
@@ -2778,6 +2813,7 @@ class MovieTracker {
 
     closeFriendProfileModal() {
         this._friendProfileState = null;
+        this._updateFpmScrollBtn = null;
         const modal = document.getElementById('friend-profile-modal');
         if (modal) {
             modal.classList.remove('active');
