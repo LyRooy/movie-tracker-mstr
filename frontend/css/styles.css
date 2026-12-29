@@ -982,8 +982,8 @@ body {
     box-shadow: 0 2px 8px rgba(0,0,0,.18);
 }
 
-#favorites-banner + .main-content {
-    margin-top: 110px;
+#favorites-banner:not([style*="display: none"]):not([style*="display:none"]) + .main-content {
+    margin-top: 112px;
 }
 
 .favorites-banner-inner {
@@ -4810,6 +4810,7 @@ body.transitions-enabled * {
 /* ZAKŁADKI PROFILU ZNAJOMEGO */
 .fpm-tabs {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.5rem;
     padding: 0.65rem 1.5rem 0;
     border-bottom: 1px solid var(--border-color);
@@ -5049,6 +5050,14 @@ body.transitions-enabled * {
     color: var(--text-secondary);
 }
 
+.fpm-series-progress {
+    font-size: 0.76rem;
+    color: var(--secondary-color);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
 .fpm-movie-review {
     margin: 0.1rem 0 0;
     font-size: 0.82rem;
@@ -5238,8 +5247,8 @@ body.transitions-enabled * {
     .fpm-stats { padding: 0.6rem 1rem; }
     .fpm-stat strong { font-size: 1.1rem; }
     .fpm-badges-col, .fpm-activity-col { padding: 1rem; }
-    .fpm-tabs { padding: 0.5rem 0.75rem 0; gap: 0.25rem; }
-    .fpm-tab-btn { font-size: 0.85rem; padding: 0.5rem 0.65rem; }
+    .fpm-tabs { padding: 0.5rem 0.65rem 0; gap: 0.15rem; }
+    .fpm-tab-btn { font-size: 0.82rem; padding: 0.45rem 0.55rem; gap: 0.35rem; }
     .fpm-list-filters-row { flex-direction: column; }
     .fpm-list-search, .fpm-list-select { width: 100%; min-width: 0; font-size: 16px; }
     .fpm-movie-row { padding: 0.55rem 0.65rem; gap: 0.65rem; flex-wrap: wrap; }
@@ -6908,4 +6917,375 @@ body.transitions-enabled * {
 .admin-engine-recalc-row.is-err {
     border-left: 3px solid #e74c3c;
     color: #e74c3c;
+}
+
+/* ============================================================
+   USPRAWNIENIA MOBILNE (umieszczone na końcu dla pewnej kaskady)
+   ============================================================ */
+@media (max-width: 720px) {
+    /* Profil: 3 zakładki równe w jednym rzędzie bez ucinania "Ustawienia" */
+    .profile-header {
+        padding: 1rem 0.85rem 0.25rem;
+    }
+
+    .profile-tabs {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        width: 100%;
+        overflow: visible;
+    }
+
+    .profile-tab-btn {
+        padding: 0.7rem 0.3rem;
+        font-size: 0.85rem;
+        justify-content: center;
+        gap: 0.35rem;
+        min-width: 0;
+        white-space: nowrap;
+    }
+
+    .profile-tab-content {
+        padding: 1rem 0;
+    }
+}
+
+@media (max-width: 640px) {
+    /* Globalne odstępy sekcji i nagłówków */
+    .section {
+        padding: 1rem 0 2.5rem;
+    }
+
+    h1 {
+        font-size: 1.55rem;
+        margin-bottom: 0.9rem;
+    }
+
+    h2 {
+        font-size: 1.3rem;
+        margin-bottom: 0.75rem;
+    }
+
+    /* Ukrycie pasków przewijania w poziomych paskach filtrów/zakładek */
+    .fpm-tabs::-webkit-scrollbar,
+    .fpm-status-chips::-webkit-scrollbar,
+    .top-sort-tabs::-webkit-scrollbar,
+    .my-list-controls .list-tabs::-webkit-scrollbar,
+    .search-genre-chips::-webkit-scrollbar {
+        display: none;
+    }
+
+    /* Modal profilu znajomego: pełny ekran na mobilce i kompaktowe filtry */
+    #friend-profile-modal {
+        padding: 0;
+    }
+
+    #friend-profile-modal .modal-content.profile-modal {
+        width: 100vw;
+        max-width: 100vw;
+        height: 100dvh;
+        max-height: 100dvh;
+        margin: 0;
+        border-radius: 0;
+        padding-top: env(safe-area-inset-top, 0px);
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    .fpm-close {
+        top: calc(0.55rem + env(safe-area-inset-top, 0px));
+        right: 0.75rem;
+        width: 36px;
+        height: 36px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .fpm-header {
+        flex-wrap: nowrap;
+        padding: 0.65rem 2.75rem 0.65rem 0.85rem;
+        gap: 0.7rem;
+        align-items: center;
+    }
+
+    .fpm-avatar {
+        width: 52px;
+        height: 52px;
+        border-width: 2px;
+    }
+
+    .fpm-info h2 {
+        font-size: 1.05rem;
+        margin-bottom: 0.15rem;
+    }
+
+    .fpm-desc {
+        font-size: 0.8rem;
+        margin-top: 0.15rem;
+    }
+
+    .fpm-since {
+        font-size: 0.74rem;
+        margin-top: 0.15rem;
+    }
+
+    .fpm-stats {
+        padding: 0.45rem 0.5rem;
+        gap: 0.2rem;
+        flex-wrap: nowrap;
+    }
+
+    .fpm-tabs {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+        padding: 0.25rem 0.65rem 0;
+        gap: 0.25rem;
+    }
+
+    .fpm-tab-btn {
+        flex-shrink: 0;
+        white-space: nowrap;
+        font-size: 0.82rem;
+        padding: 0.45rem 0.6rem;
+    }
+
+    .fpm-list-controls {
+        padding: 0.5rem 0.75rem;
+        gap: 0.45rem;
+    }
+
+    .fpm-status-chips {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+        gap: 0.35rem;
+        padding-bottom: 2px;
+    }
+
+    .fpm-chip {
+        flex-shrink: 0;
+        white-space: nowrap;
+        padding: 0.28rem 0.6rem;
+        font-size: 0.78rem;
+    }
+
+    .fpm-list-filters-row {
+        flex-direction: row;
+        flex-wrap: nowrap;
+        gap: 0.45rem;
+    }
+
+    .fpm-list-search {
+        flex: 1 1 auto;
+        min-width: 0;
+        padding: 0.42rem 0.6rem;
+        font-size: 16px;
+    }
+
+    .fpm-list-select {
+        flex: 0 0 auto;
+        width: auto;
+        max-width: 44%;
+        padding: 0.42rem 0.45rem;
+        font-size: 14px;
+    }
+
+    .fpm-list-summary {
+        padding: 0.3rem 0.75rem 0.15rem;
+        font-size: 0.76rem;
+    }
+
+    .fpm-movies-scroll {
+        padding: 0.35rem 0.75rem 1rem;
+    }
+
+    /* Dashboard: Top filmy - jeden kompaktowy pasek kontrolek */
+    .top-movies-header {
+        gap: 0.5rem;
+    }
+
+    .top-movies-controls {
+        width: 100%;
+        flex-wrap: nowrap;
+        align-items: center;
+        gap: 0.4rem;
+    }
+
+    .top-sort-tabs {
+        flex: 1;
+        min-width: 0;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+        gap: 0.35rem;
+        padding-bottom: 2px;
+    }
+
+    .top-sort-btn {
+        flex-shrink: 0;
+        white-space: nowrap;
+        padding: 0.35rem 0.72rem;
+        font-size: 0.8rem;
+    }
+
+    .top-sort-order-btn {
+        flex-shrink: 0;
+        white-space: nowrap;
+        padding: 0.35rem 0.65rem;
+        font-size: 0.8rem;
+    }
+
+    /* Moja Lista: kompaktowe filtry w siatce */
+    .my-list-controls {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0.45rem;
+        padding: 0.65rem;
+        margin-bottom: 0.75rem;
+    }
+
+    .my-list-controls .list-tabs {
+        grid-column: 1 / -1;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+        gap: 0.35rem;
+        padding-bottom: 2px;
+    }
+
+    .my-list-controls .tab-btn {
+        flex-shrink: 0;
+        white-space: nowrap;
+        padding: 0.4rem 0.75rem;
+        font-size: 0.82rem;
+    }
+
+    .my-list-controls .list-filters {
+        display: contents;
+    }
+
+    .my-list-controls .list-filters select {
+        width: 100%;
+        min-width: 0;
+        padding: 0.45rem 0.55rem;
+        font-size: 0.85rem;
+    }
+
+    .my-list-controls .view-controls {
+        margin: 0;
+        justify-self: end;
+        align-self: center;
+        gap: 0.35rem;
+    }
+
+    .my-list-controls .view-btn {
+        width: 36px;
+        height: 36px;
+        padding: 0;
+    }
+
+    .list-stats {
+        flex-direction: row;
+        justify-content: space-between;
+        font-size: 0.85rem;
+        margin-bottom: 0.65rem;
+    }
+
+    /* Wyszukaj: kompaktowe filtry i 2-kolumnowa siatka kart */
+    .search-container {
+        margin-bottom: 0.85rem;
+    }
+
+    .search-bar {
+        margin-bottom: 0.5rem;
+    }
+
+    .search-bar input {
+        padding: 0.6rem 0.85rem;
+        font-size: 16px;
+    }
+
+    .filters {
+        display: grid;
+        grid-template-columns: 1fr 1fr auto;
+        gap: 0.45rem;
+        width: 100%;
+    }
+
+    .filters select {
+        width: 100%;
+        min-width: 0;
+        padding: 0.45rem 0.5rem;
+        font-size: 0.85rem;
+    }
+
+    .search-reset-btn {
+        padding: 0.45rem 0.65rem;
+        font-size: 0.82rem;
+        white-space: nowrap;
+    }
+
+    .search-genre-chips {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+        gap: 0.35rem;
+        margin-top: 0.55rem;
+        padding-bottom: 2px;
+    }
+
+    .genre-chip {
+        flex-shrink: 0;
+        white-space: nowrap;
+        padding: 0.32rem 0.7rem;
+        font-size: 0.8rem;
+    }
+
+    .genre-more-wrap {
+        flex-shrink: 0;
+    }
+
+    .genre-more-menu {
+        position: fixed;
+        left: 12px;
+        right: 12px;
+        bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+        top: auto;
+        min-width: 0;
+        max-height: 55dvh;
+        z-index: 2050;
+        border-radius: 14px;
+        box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+    }
+
+    .results-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.75rem;
+    }
+
+    .movie-card img {
+        height: auto;
+        aspect-ratio: 2 / 3;
+        display: block;
+    }
+
+    .movie-card-content {
+        padding: 0.65rem;
+    }
+
+    .movie-card h3 {
+        font-size: 0.9rem;
+        margin-bottom: 0.25rem;
+    }
+
+    .movie-card p {
+        font-size: 0.78rem;
+    }
+}
+
+@media (max-width: 380px) {
+    .profile-tab-btn {
+        font-size: 0.78rem;
+        padding: 0.65rem 0.2rem;
+    }
 }

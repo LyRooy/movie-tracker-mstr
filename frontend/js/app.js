@@ -702,6 +702,7 @@ class MovieTracker {
         if (targetSection) {
             targetSection.classList.add('active');
             this.currentSection = sectionName;
+            window.scrollTo(0, 0);
         } else {
             console.warn('showSection: section not found:', sectionName);
         }
@@ -2166,13 +2167,8 @@ class MovieTracker {
         profile.stats = profile.stats || {};
 
         const isAcceptedFriend = Boolean(profile.friendship && profile.friendship.status === 'accepted');
-        const totalTracked = profile.stats.totalTracked || (
-            (profile.stats.watchedMovies || 0) +
-            (profile.stats.watchedSeries || 0) +
-            (profile.stats.watching || 0) +
-            (profile.stats.planning || 0) +
-            (profile.stats.dropped || 0)
-        );
+        const totalMovies = profile.stats.totalMovies ?? (profile.stats.watchedMovies || 0);
+        const totalSeries = profile.stats.totalSeries ?? (profile.stats.watchedSeries || 0);
 
         this._friendProfileState = {
             userId: profile.id,
@@ -2183,9 +2179,10 @@ class MovieTracker {
             error: null,
             items: [],
             counts: null,
+            countsByType: null,
             activeTab: 'overview',
             status: 'all',
-            type: 'all',
+            type: 'movie',
             sort: 'date_desc',
             query: '',
             limit: 40
@@ -2227,8 +2224,8 @@ class MovieTracker {
             }).join('')
             : '<p class="no-activity">Brak ostatniej aktywności</p>';
 
-        const statClickableAttrs = (status, type) => isAcceptedFriend
-            ? `class="fpm-stat fpm-stat-clickable" role="button" tabindex="0" data-fpm-preset-status="${status}" data-fpm-preset-type="${type}" title="Pokaż na liście znajomego"`
+        const statClickableAttrs = (tab, status) => isAcceptedFriend
+            ? `class="fpm-stat fpm-stat-clickable" role="button" tabindex="0" data-fpm-preset-tab="${tab}" data-fpm-preset-status="${status}" title="Pokaż na liście znajomego"`
             : `class="fpm-stat"`;
 
         const tabsHtml = isAcceptedFriend ? `
@@ -2236,8 +2233,11 @@ class MovieTracker {
                         <button type="button" class="fpm-tab-btn active" role="tab" aria-selected="true" data-fpm-tab="overview">
                             <i class="fas fa-user"></i> Przegląd
                         </button>
-                        <button type="button" class="fpm-tab-btn" role="tab" aria-selected="false" data-fpm-tab="list">
-                            <i class="fas fa-list"></i> Lista filmów <span class="fpm-tab-count" id="fpm-list-tab-count">${totalTracked}</span>
+                        <button type="button" class="fpm-tab-btn" role="tab" aria-selected="false" data-fpm-tab="movies">
+                            <i class="fas fa-film"></i> Lista filmów <span class="fpm-tab-count" id="fpm-movies-tab-count">${totalMovies}</span>
+                        </button>
+                        <button type="button" class="fpm-tab-btn" role="tab" aria-selected="false" data-fpm-tab="series">
+                            <i class="fas fa-tv"></i> Lista seriali <span class="fpm-tab-count" id="fpm-series-tab-count">${totalSeries}</span>
                         </button>
                     </div>
         ` : '';
@@ -2254,11 +2254,6 @@ class MovieTracker {
                             </div>
                             <div class="fpm-list-filters-row">
                                 <input type="text" id="fpm-list-search" class="fpm-list-search" placeholder="Szukaj po tytule lub gatunku..." autocomplete="off">
-                                <select id="fpm-list-type" class="fpm-list-select" aria-label="Typ produkcji">
-                                    <option value="all">Wszystkie typy</option>
-                                    <option value="movie">Filmy</option>
-                                    <option value="series">Seriale</option>
-                                </select>
                                 <select id="fpm-list-sort" class="fpm-list-select" aria-label="Sortowanie">
                                     <option value="date_desc">Ostatnio dodane</option>
                                     <option value="rating_desc">Najwyżej ocenione</option>
@@ -2293,22 +2288,22 @@ class MovieTracker {
 
                     <!-- STATYSTYKI - jeden rząd -->
                     <div class="fpm-stats">
-                        <div ${statClickableAttrs('watched', 'movie')}>
+                        <div ${statClickableAttrs('movies', 'watched')}>
                             <i class="fas fa-film"></i>
                             <strong>${profile.stats.watchedMovies || 0}</strong>
                             <span>Filmy</span>
                         </div>
-                        <div ${statClickableAttrs('watched', 'series')}>
+                        <div ${statClickableAttrs('series', 'watched')}>
                             <i class="fas fa-tv"></i>
                             <strong>${profile.stats.watchedSeries || 0}</strong>
                             <span>Seriale</span>
                         </div>
-                        <div ${statClickableAttrs('watching', 'all')}>
+                        <div ${statClickableAttrs('movies', 'watching')}>
                             <i class="fas fa-eye"></i>
                             <strong>${profile.stats.watching || 0}</strong>
                             <span>Oglądane</span>
                         </div>
-                        <div ${statClickableAttrs('planning', 'all')}>
+                        <div ${statClickableAttrs('movies', 'planning')}>
                             <i class="fas fa-calendar"></i>
                             <strong>${profile.stats.planning || 0}</strong>
                             <span>Planowane</span>
@@ -2380,9 +2375,8 @@ class MovieTracker {
 
             modal.querySelectorAll('.fpm-stat-clickable').forEach(statEl => {
                 const openPreset = () => {
-                    this.switchFriendProfileTab('list', {
-                        status: statEl.dataset.fpmPresetStatus || 'all',
-                        type: statEl.dataset.fpmPresetType || 'all'
+                    this.switchFriendProfileTab(statEl.dataset.fpmPresetTab || 'movies', {
+                        status: statEl.dataset.fpmPresetStatus || 'all'
                     });
                 };
                 statEl.addEventListener('click', openPreset);
@@ -2414,16 +2408,6 @@ class MovieTracker {
                 });
             }
 
-            const typeSelect = modal.querySelector('#fpm-list-type');
-            if (typeSelect) {
-                typeSelect.addEventListener('change', () => {
-                    if (!this._friendProfileState) return;
-                    this._friendProfileState.type = typeSelect.value || 'all';
-                    this._friendProfileState.limit = 40;
-                    this.renderFriendMoviesList();
-                });
-            }
-
             const sortSelect = modal.querySelector('#fpm-list-sort');
             if (sortSelect) {
                 sortSelect.addEventListener('change', () => {
@@ -2436,12 +2420,50 @@ class MovieTracker {
         }
     }
 
+    updateFriendListChipCounts() {
+        const state = this._friendProfileState;
+        const modal = document.getElementById('friend-profile-modal');
+        if (!state || !modal) return;
+
+        const computeForType = (typeKey) => {
+            if (state.countsByType && state.countsByType[typeKey]) {
+                return state.countsByType[typeKey];
+            }
+            const c = { all: 0, watched: 0, watching: 0, planning: 0, dropped: 0 };
+            (state.items || []).forEach(item => {
+                const key = item.type === 'series' ? 'series' : 'movie';
+                if (key !== typeKey) return;
+                c.all += 1;
+                if (item.status && Object.prototype.hasOwnProperty.call(c, item.status)) {
+                    c[item.status] += 1;
+                }
+            });
+            return c;
+        };
+
+        if (state.loaded) {
+            const movieCounts = computeForType('movie');
+            const seriesCounts = computeForType('series');
+            const moviesTabCount = modal.querySelector('#fpm-movies-tab-count');
+            const seriesTabCount = modal.querySelector('#fpm-series-tab-count');
+            if (moviesTabCount) moviesTabCount.textContent = String(movieCounts.all);
+            if (seriesTabCount) seriesTabCount.textContent = String(seriesCounts.all);
+
+            const activeCounts = state.type === 'series' ? seriesCounts : movieCounts;
+            ['all', 'watched', 'watching', 'planning', 'dropped'].forEach(key => {
+                const countEl = modal.querySelector(`[data-fpm-count="${key}"]`);
+                if (countEl) countEl.textContent = String(activeCounts[key] ?? 0);
+            });
+        }
+    }
+
     switchFriendProfileTab(tabName, preset = null) {
         const state = this._friendProfileState;
         const modal = document.getElementById('friend-profile-modal');
         if (!state || !modal || !state.isAcceptedFriend) return;
 
-        const targetTab = tabName === 'list' ? 'list' : 'overview';
+        const normalizedTab = tabName === 'list' ? 'movies' : tabName;
+        const targetTab = (normalizedTab === 'movies' || normalizedTab === 'series') ? normalizedTab : 'overview';
         state.activeTab = targetTab;
 
         modal.querySelectorAll('.fpm-tab-btn').forEach(btn => {
@@ -2453,19 +2475,16 @@ class MovieTracker {
         const overviewPanel = modal.querySelector('#fpm-panel-overview');
         const listPanel = modal.querySelector('#fpm-panel-list');
         if (overviewPanel) overviewPanel.style.display = targetTab === 'overview' ? '' : 'none';
-        if (listPanel) listPanel.style.display = targetTab === 'list' ? 'flex' : 'none';
+        if (listPanel) listPanel.style.display = targetTab === 'overview' ? 'none' : 'flex';
 
-        if (targetTab === 'list') {
-            if (preset) {
-                state.status = preset.status || 'all';
-                state.type = preset.type || 'all';
-                state.limit = 40;
-                modal.querySelectorAll('.fpm-chip').forEach(chip => {
-                    chip.classList.toggle('active', (chip.dataset.fpmStatus || 'all') === state.status);
-                });
-                const typeSelect = modal.querySelector('#fpm-list-type');
-                if (typeSelect) typeSelect.value = state.type;
-            }
+        if (targetTab === 'movies' || targetTab === 'series') {
+            state.type = targetTab === 'series' ? 'series' : 'movie';
+            state.status = preset?.status || 'all';
+            state.limit = 40;
+            modal.querySelectorAll('.fpm-chip').forEach(chip => {
+                chip.classList.toggle('active', (chip.dataset.fpmStatus || 'all') === state.status);
+            });
+            this.updateFriendListChipCounts();
 
             if (!state.loaded && !state.loading) {
                 this.loadFriendMoviesList(state.userId);
@@ -2493,7 +2512,8 @@ class MovieTracker {
 
         try {
             const response = await fetch(`/api/users/${userId}/movies`, {
-                headers: this.getAuthHeaders()
+                headers: this.getAuthHeaders(),
+                cache: 'no-store'
             });
 
             if (!response.ok) {
@@ -2510,21 +2530,11 @@ class MovieTracker {
 
             this._friendProfileState.items = Array.isArray(data.items) ? data.items : [];
             this._friendProfileState.counts = data.counts || null;
+            this._friendProfileState.countsByType = data.countsByType || null;
             this._friendProfileState.loaded = true;
             this._friendProfileState.loading = false;
 
-            const modal = document.getElementById('friend-profile-modal');
-            if (modal && data.counts) {
-                const tabCount = modal.querySelector('#fpm-list-tab-count');
-                if (tabCount && typeof data.counts.all === 'number') {
-                    tabCount.textContent = String(data.counts.all);
-                }
-                ['all', 'watched', 'watching', 'planning', 'dropped'].forEach(key => {
-                    const countEl = modal.querySelector(`[data-fpm-count="${key}"]`);
-                    if (countEl) countEl.textContent = String(data.counts[key] ?? 0);
-                });
-            }
-
+            this.updateFriendListChipCounts();
             this.renderFriendMoviesList();
         } catch (error) {
             if (!this._friendProfileState || this._friendProfileState.userId !== userId) return;
@@ -2600,10 +2610,18 @@ class MovieTracker {
         }
 
         if (filtered.length === 0) {
+            const typeTotal = state.items.filter(i => i.type === state.type).length;
+            let emptyIcon = state.type === 'series' ? 'fa-tv' : 'fa-film';
+            let emptyText = 'Brak pozycji pasujących do wybranych filtrów.';
+            if (typeTotal === 0) {
+                emptyText = state.type === 'series'
+                    ? 'Znajomy nie ma jeszcze żadnych seriali na liście.'
+                    : 'Znajomy nie ma jeszcze żadnych filmów na liście.';
+            }
             scrollEl.innerHTML = `
                 <div class="fpm-list-state">
-                    <i class="fas fa-film"></i>
-                    <span>Brak pozycji pasujących do wybranych filtrów.</span>
+                    <i class="fas ${emptyIcon}"></i>
+                    <span>${emptyText}</span>
                 </div>
             `;
             return;
@@ -2618,6 +2636,11 @@ class MovieTracker {
             const statusClass = statusLabels[item.status] ? item.status : 'watched';
             const statusLabel = statusLabels[statusClass];
             const dateHtml = item.watched_date ? `<span class="fpm-movie-date">${this.escapeHtml(this.formatDate(item.watched_date))}</span>` : '';
+            const totalEps = Number(item.total_episodes) || 0;
+            const watchedEps = Number(item.watched_episodes) || 0;
+            const seriesProgressHtml = (item.type === 'series' && totalEps > 0)
+                ? `<span class="fpm-series-progress"><i class="fas fa-tv"></i>${watchedEps}/${totalEps} odc. (${Math.min(100, Math.round((watchedEps / totalEps) * 100))}%)</span>`
+                : '';
             const reviewHtml = item.review && item.review.trim() !== ''
                 ? `<p class="fpm-movie-review">&ldquo;${this.escapeHtml(item.review.trim())}&rdquo;</p>`
                 : '';
@@ -2635,6 +2658,7 @@ class MovieTracker {
                             <span class="fpm-badge fpm-status-${statusClass}">${statusLabel}</span>
                             ${safeGenre ? `<span class="fpm-movie-genre">${safeGenre}</span>` : ''}
                         </div>
+                        ${seriesProgressHtml}
                         ${dateHtml}
                         ${reviewHtml}
                     </div>
@@ -4352,7 +4376,6 @@ class MovieTracker {
                     <h3>${item.title}</h3>
                     <p class="movie-card-meta">${cardYear}${cardYear && (cardGenre || avg) ? ' • ' : ''}${cardGenre}${(avg && item.type === 'series') ? ' • śr. ' + avg + ' min' : ''}</p>
                     <p>${item.description || ''}</p>
-                    <p class="movie-card-genre">${cardGenre}</p>
                     <div class="movie-rating">
                         <span class="stars">${'★'.repeat(Math.floor(item.rating || 0))}${'☆'.repeat(5-Math.floor(item.rating || 0))}</span>
                         <span>${item.rating || 0}</span>

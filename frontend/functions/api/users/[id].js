@@ -50,6 +50,8 @@ export async function onRequest(context) {
       SELECT 
         COUNT(CASE WHEN w.status = 'watched' AND m.media_type = 'movie' THEN 1 END) as watched_movies,
         COUNT(CASE WHEN w.status = 'watched' AND m.media_type = 'series' THEN 1 END) as watched_series,
+        COUNT(CASE WHEN m.media_type = 'movie' THEN 1 END) as total_movies,
+        COUNT(CASE WHEN m.media_type = 'series' THEN 1 END) as total_series,
         COUNT(CASE WHEN w.status = 'watching' THEN 1 END) as watching,
         COUNT(CASE WHEN w.status = 'planning' THEN 1 END) as planning,
         COUNT(CASE WHEN w.status = 'dropped' THEN 1 END) as dropped,
@@ -124,6 +126,8 @@ export async function onRequest(context) {
       stats: {
         watchedMovies: stats?.watched_movies || 0,
         watchedSeries: stats?.watched_series || 0,
+        totalMovies: stats?.total_movies || 0,
+        totalSeries: stats?.total_series || 0,
         watching: stats?.watching || 0,
         planning: stats?.planning || 0,
         dropped: stats?.dropped || 0,
@@ -162,7 +166,11 @@ export async function onRequest(context) {
 
     return new Response(JSON.stringify(profile), {
       status: 200,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+      headers: {
+        ...corsHeaders,
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store, no-cache, must-revalidate'
+      }
     });
   } catch (error) {
     console.error('Error fetching user profile:', error);

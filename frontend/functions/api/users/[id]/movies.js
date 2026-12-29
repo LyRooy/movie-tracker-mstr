@@ -80,6 +80,8 @@ export async function onRequest(context) {
         m.description,
         m.duration,
         m.vote_average,
+        COALESCE(m.total_seasons, 1) AS total_seasons,
+        COALESCE(m.total_episodes, 1) AS total_episodes,
         COALESCE(w.status, 'watched') AS status,
         w.id AS watched_id,
         w.watched_date,
@@ -95,22 +97,48 @@ export async function onRequest(context) {
     `).bind(targetUserId, targetUserId).all();
 
     const rows = result?.results || [];
-    const counts = {
-      all: 0,
-      watched: 0,
-      watching: 0,
-      planning: 0,
-      dropped: 0,
+    const hasSeries = rows.some(row => row.type === 'series');
+    const watchedEpisodesMap = new Map();
+
+    if (hasSeries) {
+      try {
+        const epRes = await env.db.prepare(`
+          SELECT s.series_id, COUNT(*) AS watched_episodes
+          FROM user_episodes_watched uew
+          JOIN episodes e ON uew.episode_id = e.id
+          JOIN seasons s ON e.season_id = s.id
+          WHERE uew.user_id = ?
+          GROUP BY s.series_id
+        `).bind(targetUserId).all();
+        for (const epRow of (epRes?.results || [])) {
+          watchedEpisodesMap.set(Number(epRow.series_id), Number(epRow.watched_episodes) || 0);
+        }
+      } catch (e) {
+        console.warn('Could not load watched episodes map for friend list:', e);
+      }
+    }
+
+    const emptyCounts = () => ({ all: 0, watched: 0, watching: 0, planning: 0, dropped: 0 });
+    const counts = emptyCounts();
+    const countsByType = {
+      movie: emptyCounts(),
+      series: emptyCounts(),
     };
 
     const items = rows.map(row => {
       const status = row.status || 'watched';
+      const typeKey = row.type === 'series' ? 'series' : 'movie';
       counts.all += 1;
+      countsByType[typeKey].all += 1;
       if (status === 'watched' || status === 'watching' || status === 'planning' || status === 'dropped') {
         counts[status] += 1;
+        countsByType[typeKey][status] += 1;
       }
 
       const posterUrl = normalizePosterUrl(row.poster_url, row.poster_path);
+      const totalSeasons = row.type === 'series' ? (Number(row.total_seasons) || 1) : null;
+      const totalEpisodes = row.type === 'series' ? (Number(row.total_episodes) || 0) : null;
+      const watchedEpisodes = row.type === 'series' ? (watchedEpisodesMap.get(Number(row.id)) || 0) : 0;
 
       return {
         id: row.id,
@@ -125,6 +153,9 @@ export async function onRequest(context) {
         description: row.description || '',
         duration: row.duration || null,
         vote_average: row.vote_average ?? null,
+        total_seasons: totalSeasons,
+        total_episodes: totalEpisodes,
+        watched_episodes: watchedEpisodes,
         status,
         watched_id: row.watched_id || 0,
         watched_date: row.watched_date || row.review_created_at || null,
@@ -138,10 +169,15 @@ export async function onRequest(context) {
     return new Response(JSON.stringify({
       userId: targetUserId,
       counts,
+      countsByType,
       items,
     }), {
       status: 200,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      headers: {
+        ...corsHeaders,
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store, no-cache, must-revalidate',
+      },
     });
   } catch (error) {
     console.error('Error fetching friend movies:', error);
