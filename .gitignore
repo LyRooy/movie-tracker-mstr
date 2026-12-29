@@ -51,5 +51,4 @@ backend/python/models/*.tmp
 backend/python/survey_results/
 
 # Lokalne notatki i lista TODO
-tytuly-pl.md
-ideas.md
+todo.md
